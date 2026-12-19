@@ -8,7 +8,7 @@ import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
 import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -65,6 +65,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && $modal.inn
 // ---------- screens ----------
 function screen(html, handlers = {}) {
   closeModal();
+  $toast.classList.remove('show');
   $app.innerHTML = html;
   $app.onclick = e => { const b = e.target.closest('[data-go]'); if (b && handlers[b.dataset.go]) { play('tap'); handlers[b.dataset.go](b, e); } };
   window.scrollTo(0, 0);
@@ -95,9 +96,8 @@ function menu() {
 function settingsScreen(back) {
   const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-go="set" data-k="${key}" data-v="${v}" aria-pressed="${String(settings[key]) === String(v)}">${l}</button>`).join('')}</div>`;
   screen(`<main class="screen">
-    <button class="linkbtn back" data-go="back">‹ Back</button>
-    <h2>Settings</h2>
-    <div class="panel" style="display:flex;flex-direction:column;gap:14px">
+    <div class="row"><button class="linkbtn back" data-go="back">‹ Back</button><h2>Settings</h2></div>
+    <div class="panel" style="display:flex;flex-direction:column;gap:10px">
       <label class="field">Your name<input type="text" id="name" maxlength="14" value="${esc(settings.name)}" placeholder="You" autocomplete="nickname"></label>
       <div class="field"><span>Your cat</span><div class="avatars">${AVATARS.map(a => `<button type="button" data-go="set" data-k="avatar" data-v="${a}" aria-pressed="${settings.avatar === a}" aria-label="${a.slice(3)} cat"><img src="${icon(a)}" alt=""></button>`).join('')}</div></div>
       <div class="field"><span>Style</span>${seg('theme', [['pastel', 'Cute pastel'], ['cozy', 'Cozy caf\u00e9'], ['bold', 'Bold']])}</div>
@@ -125,25 +125,20 @@ function settingsScreen(back) {
 // ----- rules -----
 function rulesScreen() {
   const chip = t => tokenImg(t).replace('class="tok', 'style="width:26px;height:26px;display:inline-flex;vertical-align:middle" class="tok');
-  screen(`<main class="screen">
+  const sec = (title, body, open) => `<details name="rules" ${open ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
+  screen(`<main class="screen fit">
     <button class="linkbtn back" data-go="back">‹ Back</button>
     <h2>How to play</h2>
     <div class="panel rules">
-      <p>Run the coziest cat caf\u00e9 in town. The first player to reach <b>${WIN_POINTS} points</b> triggers the last round; then the highest score wins (fewest cards breaks ties).</p>
-      <h3>Treats</h3>
-      <p>${TREATS.map(chip).join(' ')} Fish, yarn, catnip, milk and toy mice. ${chip('gold')} Golden stars are wild.</p>
-      <h3>On your turn, do one thing</h3>
-      <ul>
-        <li><b>Take treats:</b> 3 different kinds, or 2 of the same kind if at least 4 are in that pile.</li>
-        <li><b>Reserve a card:</b> keep it in your hand (up to ${MAX_RESERVED}) and get a golden star. You can also reserve the top card of a deck, unseen.</li>
-        <li><b>Adopt a card:</b> pay its cost (bottom-left of the card) from the market or your reserved cards.</li>
-      </ul>
-      <h3>Cards</h3>
-      <p>Each card gives a permanent treat <b>bonus</b> (top-right): it counts as one of that treat for every future card. Some cards also give points (top-left).</p>
-      <h3>Patrons</h3>
-      <p>When your card bonuses meet a patron\u2019s needs, they visit you at the end of your turn for <b>3 points</b>. One patron per turn.</p>
-      <h3>Limits</h3>
-      <p>You can hold at most ${MAX_TOKENS} tokens. If you go over, return some.</p>
+      ${sec('Goal', `<p>Run the coziest cat caf\u00e9 in town. The first player to reach <b>${WIN_POINTS} points</b> triggers the last round. Then the highest score wins (fewest cards breaks ties).</p>`, true)}
+      ${sec('Treats', `<p>${TREATS.map(chip).join(' ')} Fish, yarn, catnip, milk and toy mice.</p><p>${chip('gold')} Golden stars are wild.</p>`)}
+      ${sec('Your turn', `<ul>
+        <li><b>Take treats:</b> 3 different kinds, or 2 of one kind if at least 4 are in that pile.</li>
+        <li><b>Reserve a card:</b> keep it (up to ${MAX_RESERVED}) and get a golden star. You can reserve the top of a deck unseen.</li>
+        <li><b>Adopt a card:</b> pay its cost (bottom-left).</li></ul>`)}
+      ${sec('Cards', `<p>Each card gives a permanent treat <b>bonus</b> (top-right) that pays part of every future cost. Some cards also give points (top-left).</p>`)}
+      ${sec('Patrons', `<p>When your card bonuses meet a patron\u2019s needs, they visit at the end of your turn for <b>3 points</b>. One patron per turn.</p>`)}
+      ${sec('Limits', `<p>You can hold at most ${MAX_TOKENS} tokens. If you go over, return some.</p>`)}
     </div>
   </main>`, { back: menu });
 }
@@ -157,7 +152,7 @@ function localSetup() {
   screen(`<main class="screen">
     <button class="linkbtn back" data-go="back">‹ Back</button>
     <h2>Play on this phone</h2>
-    <div class="field"><span>Players</span><div class="seg" role="group">${[2, 3, 4].map(n => `<button type="button" data-go="n" data-n="${n}" aria-pressed="${localSeats.length === n}">${n}</button>`).join('')}</div></div>
+    <div class="row"><span class="grow">Players</span><div class="seg" role="group" aria-label="Number of players">${[2, 3, 4].map(n => `<button type="button" data-go="n" data-n="${n}" aria-pressed="${localSeats.length === n}">${n}</button>`).join('')}</div></div>
     <div class="panel">${localSeats.map((s, i) => `<div class="seat"><img src="${icon(i === 0 ? settings.avatar : seatAvatar(i))}" alt=""><div class="who"><b>Seat ${i + 1}</b></div>${opts(s, i)}</div>`).join('')}</div>
     <p class="note">Friends on this phone take turns: pass it along when it\u2019s their go.</p>
     <button class="btn primary" data-go="start">Start game</button>
@@ -284,8 +279,7 @@ function renderLobby(tab) {
   const n = net.seats.length;
   screen(`<main class="screen">
     <button class="linkbtn back" data-go="back">‹ Leave</button>
-    <h2>Host a game</h2>
-    <div class="field"><span>Players</span><div class="seg" role="group">${[2, 3, 4].map(k => `<button type="button" data-go="n" data-n="${k}" aria-pressed="${n === k}">${k}</button>`).join('')}</div></div>
+    <div class="row"><h2 class="grow">Host a game</h2><div class="seg" role="group" aria-label="Number of players">${[2, 3, 4].map(k => `<button type="button" data-go="n" data-n="${k}" aria-pressed="${n === k}">${k}</button>`).join('')}</div></div>
     <div class="panel">${net.seats.map(seatRow).join('')}</div>
     <div class="tabs"><button class="btn small ${net.tab === 'code' ? 'primary' : ''}" data-go="tab" data-t="code">Room code</button><button class="btn small ${net.tab === 'qr' ? 'primary' : ''}" data-go="tab" data-t="qr">No internet (QR)</button></div>
     ${net.tab === 'code' ? `<div class="panel" style="text-align:center">
@@ -584,7 +578,34 @@ function render() {
   </div>`;
   prevMarket = new Set(marketNow);
   $app.onclick = onBoardClick;
+  fitBoard();
 }
+
+// Size the cards so the whole board fits the screen with no scrolling.
+function fitBoard() {
+  const game = $app.querySelector('.game');
+  if (!game) return;
+  const board = game.querySelector('.board');
+  const market = board.querySelector('.market');
+  const H = window.innerHeight;
+  const W = board.clientWidth - parseFloat(getComputedStyle(board).paddingLeft) * 2;
+  const gap = 5;
+  // Width limit: a deck column (0.55 of a card) plus 4 cards and 4 gaps.
+  const byWidth = (W - 4 * gap) / 4.55;
+  game.style.setProperty('--cw', byWidth + 'px');
+  const bs = getComputedStyle(board);
+  const parts = [...board.children].filter(el => el !== market);
+  const used = game.querySelector('.topbar').offsetHeight + game.querySelector('.actionbar').offsetHeight
+    + parseFloat(bs.paddingTop) + parseFloat(bs.paddingBottom) + parseFloat(bs.rowGap || 0) * (board.children.length - 1)
+    + parts.reduce((a, el) => a + el.offsetHeight, 0) + 2;
+  const rowGap = 6;
+  const cardH = (H - used - 2 * rowGap) / 3;
+  const byHeight = cardH * 163 / 222;
+  const cw = Math.max(40, Math.min(byWidth, byHeight, 120));
+  game.style.setProperty('--cw', cw + 'px');
+}
+let fitTimer = 0;
+window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitBoard, 80); });
 
 function pickIsPair() { const ts = TREATS.filter(t => pick[t]); return ts.length === 1 && pick[ts[0]] === 2; }
 function canAdd(t) {
@@ -669,7 +690,7 @@ function patronSheet(id) {
 function oppSheet(i) {
   const p = S.players[i];
   modal(`<div class="row"><img src="${icon(p.avatar)}" alt="" style="width:56px"><h2 class="grow">${esc(p.name)}</h2><span class="pts" style="font-family:var(--font-h);font-size:28px">${points(p)}</span></div>
-    ${meHTML(S, p, false).replace('aria-label="Your parlor"', `aria-label="${esc(p.name)}'s parlor"`).replace(/<button type="button" class="card/g, '<button type="button" disabled class="card')}
+    ${meHTML(S, p, false, { interactive: false })}
     ${p.reserved.length ? '' : '<p class="note">No reserved cards.</p>'}
     ${p.patrons.length ? `<p>Patrons: ${p.patrons.map(id => esc(PATRONS[id].name)).join(', ')}</p>` : ''}
     <div class="actions"><button class="btn" data-act="close">Close</button></div>`, () => closeModal());
@@ -718,7 +739,7 @@ function gameMenu() {
     if (a === 'style') { const order = ['pastel', 'cozy', 'bold']; settings.theme = order[(order.indexOf(settings.theme) + 1) % 3]; saveSettings(); gameMenu(); }
     if (a === 'sound') { settings.sound = !settings.sound; saveSettings(); gameMenu(); }
     if (a === 'rules') rulesSheet();
-    if (a === 'log') modal(`<h2>Game log</h2><ol class="rules" style="padding-left:20px;margin:0">${S.log.slice(-40).map(l => `<li>${esc(l)}</li>`).join('')}</ol><div class="actions"><button class="btn" data-act="close">Close</button></div>`, () => closeModal());
+    if (a === 'log') modal(`<h2>Recent moves</h2><ol class="rules" style="padding-left:20px;margin:0">${S.log.slice(-12).map(l => `<li>${esc(l)}</li>`).join('')}</ol><div class="actions"><button class="btn" data-act="close">Close</button></div>`, () => closeModal());
     if (a === 'quit') {
       if (mode === 'local') { save('pp-save', S); S = null; menu(); return; }
       modal(`<h2>Leave the game?</h2><p>${mode === 'host' ? 'You are the host: the game ends for everyone.' : 'A computer cat will take your seat.'}</p>

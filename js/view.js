@@ -55,12 +55,18 @@ export function holdingsHTML(p) {
     `<div class="hold" aria-label="Golden stars: ${p.tokens.gold}"><span class="bonus t-gold"><img src="${icon('gold')}" alt="" style="width:24px"></span><span class="have">${p.tokens.gold}</span></div>`;
 }
 
-export function meHTML(s, p, myTurn) {
-  const res = p.reserved.map(id => cardHTML(id, { affordable: myTurn && canAfford(p, CARDS[id]) })).join('');
-  return `<section class="me${myTurn ? ' turn' : ''}" aria-label="Your parlor">
-    <div class="head"><img src="${icon(p.avatar)}" alt=""><b>${esc(p.name)}${p.patrons.length ? ' · ' + p.patrons.length + ' patron' + (p.patrons.length > 1 ? 's' : '') : ''}</b><span class="pts">${points(p)} pts</span></div>
+export function miniCardHTML(id, affordable) {
+  const c = CARDS[id];
+  return `<button type="button" class="mini${affordable ? ' affordable' : ''}" data-card="${id}" aria-label="Reserved: ${esc(cardLabel(c))}${affordable ? ', you can adopt it' : ''}">
+    <img src="${cardArt(c)}" alt=""><span class="mb t-${c.bonus}">${c.points || ''}</span></button>`;
+}
+
+export function meHTML(s, p, myTurn, { interactive = true } = {}) {
+  const res = p.reserved.map(id => interactive ? miniCardHTML(id, myTurn && canAfford(p, CARDS[id])) : miniCardHTML(id, false).replace('<button', '<button disabled')).join('');
+  return `<section class="me${myTurn ? ' turn' : ''}" aria-label="${esc(p.name)}'s parlor">
+    <div class="head"><img src="${icon(p.avatar)}" alt=""><b>${esc(p.name)}${p.patrons.length ? ' \u00b7 ' + p.patrons.length + '\u2605' : ''}</b>
+      ${p.reserved.length ? `<span class="minis" aria-label="Reserved cards">${res}</span>` : ''}<span class="pts">${points(p)}</span></div>
     <div class="holdings">${holdingsHTML(p)}</div>
-    ${p.reserved.length ? `<div class="reserved"><small>Reserved</small>${res}</div>` : ''}
   </section>`;
 }
 

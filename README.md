@@ -60,6 +60,7 @@ Then open http://localhost:8140. The game does not work from `file://`.
 ```sh
 node tests/rules.test.mjs   # 300 computer-only games: rules, limits, token counts
 node tests/e2e.cjs          # Playwright: local game, then online host + guest
+node tests/fit.cjs          # Playwright: no screen needs scrolling on 5 phone sizes
 ```
 
 `tests/e2e.cjs` needs the local web server on port 8140 and a PeerJS server on 127.0.0.1:9000 (`npm i peer`, then start a `PeerServer` on that port). The page uses that server when its URL has `?peer=127.0.0.1:9000`.
