@@ -7,8 +7,9 @@ A cozy cat-café card game for phones. Collect treats, adopt cats and charm visi
 - Online play with a 4-letter room code
 - Offline play on the same WiFi by scanning QR codes
 - Three art styles, which you can switch at any time in Settings: Cute pastel, Cozy café and Bold
+- Six colour palettes for each style: Classic, Rose, Peach, Mint, Sky and Lavender
 - Saves your game on this phone, so you can continue later
-- Installable as an app: in your phone's browser, choose **Add to Home Screen**
+- Installable as an app with the **Install game** button in Settings. Once installed, it opens and plays offline.
 
 ## How to play
 
@@ -74,6 +75,7 @@ js/view.js            HTML for cards, tokens and the board
 js/main.js            Screens, game flow, computer turns and online play
 js/sound.js           Synthesized sound effects
 js/net/               Room codes (PeerJS), QR pairing (WebRTC) and QR tools
+sw.js                 Service worker: offline play for the installed app
 assets/cards/         Card artwork (tier and treat) and card backs
 assets/icons/         Treats, patrons, cat avatars, mascot and trophy
 vendor/               Third-party libraries

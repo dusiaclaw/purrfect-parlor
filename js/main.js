@@ -8,7 +8,7 @@ import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
 import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -17,14 +17,18 @@ const THEME_COLORS = { pastel: '#FFF1F5', cozy: '#6B4226', bold: '#FFD23F' };
 const SPEED = { slow: 1600, normal: 950, fast: 450 };
 
 // ---------- settings ----------
-const defaults = { theme: 'pastel', name: '', avatar: 'av-grey', sound: true, speed: 'normal' };
+const defaults = { theme: 'pastel', palette: 'classic', name: '', avatar: 'av-grey', sound: true, speed: 'normal' };
+const PALETTES = [['classic', 'Classic'], ['rose', 'Rose'], ['peach', 'Peach'], ['mint', 'Mint'], ['sky', 'Sky'], ['lavender', 'Lavender']];
 let settings = { ...defaults, ...load('pp-settings', {}) };
 function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (_) { return d; } }
 function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
 function saveSettings() { save('pp-settings', settings); applySettings(); }
 function applySettings() {
   document.body.dataset.theme = settings.theme;
-  document.querySelector('meta[name=theme-color]').setAttribute('content', THEME_COLORS[settings.theme]);
+  document.body.dataset.palette = settings.palette || 'classic';
+  const cs = getComputedStyle(document.body);
+  const top = settings.theme === 'cozy' ? cs.getPropertyValue('--head-bg') : cs.getPropertyValue('--bg');
+  document.querySelector('meta[name=theme-color]').setAttribute('content', top.trim() || THEME_COLORS[settings.theme]);
   setSound(settings.sound);
 }
 const myName = () => (settings.name || '').trim().slice(0, 14) || 'You';
@@ -97,10 +101,18 @@ function settingsScreen(back) {
       <label class="field">Your name<input type="text" id="name" maxlength="14" value="${esc(settings.name)}" placeholder="You" autocomplete="nickname"></label>
       <div class="field"><span>Your cat</span><div class="avatars">${AVATARS.map(a => `<button type="button" data-go="set" data-k="avatar" data-v="${a}" aria-pressed="${settings.avatar === a}" aria-label="${a.slice(3)} cat"><img src="${icon(a)}" alt=""></button>`).join('')}</div></div>
       <div class="field"><span>Style</span>${seg('theme', [['pastel', 'Cute pastel'], ['cozy', 'Cozy caf\u00e9'], ['bold', 'Bold']])}</div>
+      <div class="field"><span>Colour palette</span><div class="swatches" role="group">${PALETTES.map(([v, l]) => `<button type="button" class="swatch" data-go="set" data-k="palette" data-v="${v}" data-p="${v}" aria-pressed="${(settings.palette || 'classic') === v}"><span class="dot" aria-hidden="true"></span>${l}</button>`).join('')}</div></div>
       <div class="field"><span>Computer speed</span>${seg('speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}</div>
       <div class="field"><span>Sound</span>${seg('sound', [['true', 'On'], ['false', 'Off']])}</div>
     </div>
+    <div class="panel" style="display:flex;flex-direction:column;gap:8px">
+      <h3 style="font-size:20px">Install the game</h3>
+      ${isInstalled() ? `<p class="note">Purrfect Parlor is installed on this device. Open it from your home screen.</p>`
+        : `<p class="note">Add Purrfect Parlor to your home screen. It opens full screen and works without internet.</p>
+           <button class="btn primary" data-go="install">Install game</button>`}
+    </div>
   </main>`, {
+    install: () => installGame(() => settingsScreen(back)),
     back: () => { settings.name = $app.querySelector('#name').value; saveSettings(); back(); },
     set: b => {
       settings.name = $app.querySelector('#name').value;
@@ -745,6 +757,29 @@ function gameOver() {
       broadcastState(); startGameView();
     }
   });
+}
+
+// ---------- install ----------
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+window.addEventListener('appinstalled', () => { installPrompt = null; toast('Purrfect Parlor is installed!'); });
+function isInstalled() { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true; }
+async function installGame(after) {
+  if (installPrompt) {
+    const p = installPrompt; installPrompt = null;
+    try { await p.prompt(); const r = await p.userChoice; if (r && r.outcome === 'accepted') toast('Installing\u2026'); } catch (_) {}
+    after && after();
+    return;
+  }
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const steps = ios
+    ? `<ol class="rules"><li>Tap the <b>Share</b> button (the square with an arrow) in Safari.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol><p class="note">On iPhone and iPad this works from Safari.</p>`
+    : `<ol class="rules"><li>Open your browser\u2019s menu (\u22ee or \u2261).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li></ol><p class="note">If you don\u2019t see it, reload the page and try again in a moment.</p>`;
+  modal(`<h2>Install Purrfect Parlor</h2>${steps}<div class="actions"><button class="btn primary" data-act="close">OK</button></div>`, () => closeModal());
+}
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 // ---------- heartbeat ----------

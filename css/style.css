@@ -50,6 +50,25 @@ img { -webkit-user-drag: none; user-select: none; }
 
 #app { max-width: 520px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; }
 
+/* ---------- colour palettes (on top of a theme) ---------- */
+body[data-palette="rose"] { --h: 340; } body[data-palette="peach"] { --h: 22; } body[data-palette="mint"] { --h: 155; }
+body[data-palette="sky"] { --h: 205; } body[data-palette="lavender"] { --h: 268; }
+body[data-theme="pastel"]:not([data-palette="classic"]) { --bg: hsl(var(--h) 90% 96%); --line: hsl(var(--h) 55% 86%); --btn: hsl(var(--h) 85% 78%); --focus: hsl(var(--h) 70% 42%); --shadow: 0 2px 8px hsl(var(--h) 40% 40% / .16); }
+body[data-theme="cozy"]:not([data-palette="classic"]) { --bg: hsl(var(--h) 38% 88%); --line: hsl(var(--h) 30% 62%); --head-bg: hsl(var(--h) 38% 27%); --btn: hsl(var(--h) 42% 30%); --shadow: 0 2px 0 hsl(var(--h) 30% 62%); --border: 1.5px solid hsl(var(--h) 30% 62%); --card-border: 4px solid hsl(var(--h) 32% 38%); --focus: hsl(var(--h) 55% 35%); }
+body[data-theme="bold"]:not([data-palette="classic"]) { --bg: hsl(var(--h) 95% 66%); --btn: hsl(calc(var(--h) + 160) 95% 64%); }
+.swatch[data-p="rose"] { --h: 340; } .swatch[data-p="peach"] { --h: 22; } .swatch[data-p="mint"] { --h: 155; }
+.swatch[data-p="sky"] { --h: 205; } .swatch[data-p="lavender"] { --h: 268; }
+body[data-theme="pastel"] .swatch:not([data-p="classic"]) { --sw: hsl(var(--h) 85% 80%); }
+body[data-theme="cozy"] .swatch:not([data-p="classic"]) { --sw: hsl(var(--h) 42% 34%); }
+body[data-theme="bold"] .swatch:not([data-p="classic"]) { --sw: hsl(var(--h) 95% 62%); }
+body[data-theme="pastel"] .swatch[data-p="classic"] { --sw: #FF8FB1; }
+body[data-theme="cozy"] .swatch[data-p="classic"] { --sw: #7A4A26; }
+body[data-theme="bold"] .swatch[data-p="classic"] { --sw: #FFD23F; }
+.swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.swatch { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 14px; min-width: 0; overflow: hidden; border-radius: var(--radius); border: var(--border); background: var(--btn2); cursor: pointer; font-weight: 800; color: var(--ink); }
+.swatch .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--sw); border: var(--chip-border); flex: none; }
+.swatch[aria-pressed="true"] { outline: 3px solid var(--focus); outline-offset: 1px; }
+
 /* ---------- buttons ---------- */
 .btn {
   min-height: 46px; padding: 10px 16px; border-radius: var(--radius); border: var(--border);
