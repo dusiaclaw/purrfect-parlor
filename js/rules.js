@@ -179,7 +179,7 @@ export function apply(state, action) {
       const why = checkTake(s, action.pick);
       if (why) throw new Error(why);
       for (const t of TREATS) { const n = action.pick[t] || 0; s.bank[t] -= n; p.tokens[t] += n; }
-      s.lastAction = { who: p.idx, type: 'take', pick: action.pick };
+      s.lastAction = { who: p.idx, type: 'take', pick: action.pick }; s.moveNo = (s.moveNo || 0) + 1;
       s.log.push(`${name} took ${fmt(action.pick)}`);
       return afterMain(s);
     }
@@ -198,7 +198,7 @@ export function apply(state, action) {
       p.reserved.push(id);
       const gotGold = s.bank.gold > 0;
       if (gotGold) { s.bank.gold--; p.tokens.gold++; }
-      s.lastAction = { who: p.idx, type: 'reserve', id, blind: !!action.tier };
+      s.lastAction = { who: p.idx, type: 'reserve', id, blind: !!action.tier }; s.moveNo = (s.moveNo || 0) + 1;
       s.log.push(`${name} reserved a ${action.tier ? 'face-down ' : ''}tier ${CARDS[id].tier} card${gotGold ? ' and got a golden star' : ''}`);
       return afterMain(s);
     }
@@ -211,7 +211,7 @@ export function apply(state, action) {
       for (const t of ALL_TOKENS) { p.tokens[t] -= pay[t]; s.bank[t] += pay[t]; }
       if (f.where === 'market') refill(s, f.tier, f.i); else p.reserved.splice(f.i, 1);
       p.cards.push(card.id);
-      s.lastAction = { who: p.idx, type: 'buy', id: card.id };
+      s.lastAction = { who: p.idx, type: 'buy', id: card.id }; s.moveNo = (s.moveNo || 0) + 1;
       s.log.push(`${name} adopted a tier ${card.tier} card${card.points ? ` (+${card.points})` : ''}`);
       return afterMain(s);
     }

@@ -33,6 +33,8 @@ const SIZES = [[360, 640], [375, 667], [390, 844], [412, 915], [360, 740]];
       await p.evaluate(() => window.__pp.act({ type: 'reserve', tier: 1 }));
     }
     await p.waitForFunction(() => window.__pp.state.turn === 0, null, { timeout: 15000 });
+    await p.waitForTimeout(300); await check('game-reserved-recap');
+    { const b = await p.$('.recap ~ .actions [data-act="go"]'); if (b) await b.click(); }
     await check('game-reserved');
     await p.click('.market .card >> nth=0'); await check('card-sheet'); await p.click('[data-act="close"]');
     await p.click('[data-a="menu"]'); await check('game-menu');

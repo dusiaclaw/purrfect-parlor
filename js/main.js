@@ -8,7 +8,7 @@ import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
 import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
 
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -41,6 +41,7 @@ let mySeat = 0;          // host/guest: my seat; local: last human seat shown
 let pick = {};           // token selection
 let prevMarket = new Set();
 let cpuTimer = 0;
+let recaps = {};          // seat -> moves by others since that seat's last turn
 let net = null;          // host: { room, links: Map(seat->link), pending:[], seats } guest: { link, seats }
 
 function toast(msg, ms = 2200) {
@@ -49,11 +50,11 @@ function toast(msg, ms = 2200) {
   clearTimeout(toast.t); toast.t = setTimeout(() => $toast.classList.remove('show'), ms);
 }
 function closeModal() { stopScan(); $modal.innerHTML = ''; }
-function modal(html, onClick, { dismiss = true } = {}) {
+function modal(html, onClick, { dismiss = true, tapAnywhere = false } = {}) {
   $modal.innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
   const scrim = $modal.firstElementChild;
   scrim.addEventListener('click', e => {
-    if (e.target === scrim && dismiss) { closeModal(); return; }
+    if ((e.target === scrim && dismiss) || tapAnywhere) { closeModal(); return; }
     const b = e.target.closest('[data-act]');
     if (b && onClick) onClick(b.dataset.act, b, e);
   });
@@ -464,6 +465,7 @@ function myTurn() {
 
 function startGameView() {
   pick = {};
+  recaps = {};
   prevMarket = new Set([1, 2, 3].flatMap(t => S.market[t]));
   render();
   if (mode === 'local') save('pp-save', S);
@@ -473,24 +475,80 @@ function startGameView() {
 
 function onState(prevState) {
   const a = S.lastAction;
+  recordMoves(prevState);
+  const turnStart = myTurn() && (!prevState || prevState.turn !== S.turn) && S.phase === 'play';
   const viewer = viewSeat();
   if (a && (!prevState || prevState.log.length !== S.log.length)) {
-    if (a.who !== viewer || mode === 'local' && S.players[a.who].kind === 'cpu') toast(describeAction(S, a));
+    if (!turnStart && (a.who !== viewer || mode === 'local' && S.players[a.who].kind === 'cpu')) toast(describeAction(S, a));
     play(a.type === 'buy' ? 'buy' : a.type === 'reserve' ? 'reserve' : 'take');
     if (prevState && S.players.some((p, i) => p.patrons.length > prevState.players[i].patrons.length)) setTimeout(() => play('patron'), 350);
   }
   render();
   if (mode === 'local') save('pp-save', S);
   if (S.phase === 'over') { clearTimeout(cpuTimer); setTimeout(gameOver, 700); if (mode === 'local') localStorage.removeItem('pp-save'); return; }
-  if (myTurn() && (!prevState || prevState.turn !== S.turn)) { play('turn'); if (mode === 'local' && S.players.filter(p => p.kind === 'human').length > 1) passPhone(); }
+  if (turnStart) {
+    play('turn');
+    const seat = S.turn;
+    const pass = mode === 'local' && S.players.filter(p => p.kind === 'human').length > 1;
+    if (pass || (recaps[seat] && recaps[seat].length)) showRecap(seat, pass);
+  }
   phaseModals();
   pump();
 }
 
-function passPhone() {
-  const p = current(S);
-  modal(`<div class="hero"><img src="${icon(p.avatar)}" alt="" style="width:90px"><h2>${esc(p.name)}\u2019s turn</h2><p>Pass the phone to ${esc(p.name)}.</p></div>
-    <div class="actions"><button class="btn primary" data-act="ok">I\u2019m ${esc(p.name)}, show my turn</button></div>`, () => closeModal(), { dismiss: false });
+// Remember each move for the other players' "since your last turn" summary.
+function recordMoves(prev) {
+  if (!prev || !S) return;
+  if ((S.moveNo || 0) !== (prev.moveNo || 0) && S.lastAction) {
+    const e = { ...S.lastAction, patrons: [] };
+    recaps[e.who] = [];
+    S.players.forEach(p => { if (p.idx !== e.who) (recaps[p.idx] = recaps[p.idx] || []).push(e); });
+  }
+  S.players.forEach((p, i) => {
+    const before = prev.players[i] ? prev.players[i].patrons : [];
+    const gained = p.patrons.filter(id => !before.includes(id));
+    if (!gained.length) return;
+    S.players.forEach(q => {
+      if (q.idx === i) return;
+      const list = recaps[q.idx] = recaps[q.idx] || [];
+      let e = [...list].reverse().find(x => x.who === i);
+      if (!e) { e = { who: i, type: 'patron', patrons: [] }; list.push(e); }
+      e.patrons.push(...gained);
+    });
+  });
+}
+
+function recapRow(e) {
+  const p = S.players[e.who];
+  let text = '', vis = '';
+  if (e.type === 'take') {
+    const ts = TREATS.filter(t => e.pick[t]);
+    text = 'took ' + ts.map(t => e.pick[t] + ' ' + TREAT_NAMES[t].toLowerCase()).join(', ');
+    vis = ts.map(t => `<span class="rtok">${tokenImg(t)}${e.pick[t] > 1 ? `<b>${e.pick[t]}</b>` : ''}</span>`).join('');
+  } else if (e.type === 'buy') {
+    const c = CARDS[e.id];
+    text = `adopted a tier ${c.tier} card${c.points ? ` (+${c.points})` : ''}`;
+    vis = cardHTML(e.id, { tag: 'div' });
+  } else if (e.type === 'reserve') {
+    if (e.blind) { text = `reserved a face-down tier ${CARDS[e.id].tier} card`; vis = `<div class="card" style="background:url(${backArt(CARDS[e.id].tier)}) center/cover" aria-hidden="true"></div>`; }
+    else { text = 'reserved a card'; vis = cardHTML(e.id, { tag: 'div' }); }
+  }
+  const pat = (e.patrons || []).map(id => `<span class="rpat"><img src="${icon(id)}" alt="">+3</span>`).join('');
+  if (e.patrons && e.patrons.length) text += (text ? ', and ' : '') + e.patrons.map(id => esc(PATRONS[id].name)).join(' and ') + ' visited (+3)';
+  return `<div class="rc"><img class="av" src="${icon(p.avatar)}" alt=""><div class="rt"><b>${esc(p.name)}</b><span>${text}</span></div><div class="rv">${vis}${pat}</div></div>`;
+}
+
+function showRecap(seat, pass) {
+  $toast.classList.remove('show');
+  const entries = (recaps[seat] || []).slice(-3);
+  recaps[seat] = [];
+  const p = S.players[seat];
+  const title = pass ? `${esc(p.name)}\u2019s turn` : 'Your turn!';
+  const sub = entries.length ? (pass ? `Pass the phone to ${esc(p.name)}. Since your last turn:` : 'Since your last turn:') : `Pass the phone to ${esc(p.name)}.`;
+  modal(`<div class="row"><img src="${icon(p.avatar)}" alt="" style="width:52px"><div><h2>${title}</h2><p class="note">${sub}</p></div></div>
+    <div class="recap">${entries.map(recapRow).join('')}</div>
+    <div class="actions"><button class="btn primary" data-act="go">${pass ? `I\u2019m ${esc(p.name)}, start my turn` : 'Start my turn'}</button></div>`,
+    () => closeModal(), { dismiss: !pass, tapAnywhere: !pass });
 }
 
 function doAction(action, seat, fromLink) {
@@ -553,14 +611,13 @@ function render() {
     </div>`;
   const pickTotal = TREATS.reduce((a, t) => a + (pick[t] || 0), 0);
   const why = pickTotal ? checkTake(S, pick) : '';
-  let bar;
-  if (S.phase === 'over') bar = `<button class="btn primary" data-a="over">See results</button>`;
-  else if (!turn) bar = `<div class="hint">${cur.kind === 'cpu' ? esc(cur.name) + ' is thinking\u2026' : 'Waiting for ' + esc(cur.name) + '\u2026'}</div>`;
-  else if (pickTotal) bar = `<button class="btn" data-a="clear">Clear</button><button class="btn primary" data-a="take" ${why ? 'disabled' : ''}>${why && pickTotal < 3 && !pickIsPair() ? 'Pick ' + (3 - pickTotal) + ' more' : why ? esc(why) : 'Take treats'}</button>`;
-  else bar = `<div class="hint">Your turn: tap treats to take, or tap a card.</div>`;
+  let actions = '';
+  if (S.phase === 'over') actions = `<button class="btn small primary grow" data-a="over">See results</button>`;
+  else if (turn && pickTotal) actions = `<button class="btn small" data-a="clear">Clear</button><button class="btn small primary grow" data-a="take" ${why ? 'disabled' : ''}>${why && pickTotal < 3 && !pickIsPair() ? 'Pick ' + (3 - pickTotal) + ' more' : why ? esc(why) : 'Take treats'}</button>`;
+  const status = S.phase === 'over' ? 'Game over' : turn ? 'Your turn' : esc(cur.name) + '\u2019s turn';
 
   $app.innerHTML = `<div class="game">
-    <header class="topbar"><h1>Purrfect Parlor</h1><span class="round">Round ${S.round}${S.finalRound ? ' \u00b7 last round!' : ' \u00b7 first to ' + WIN_POINTS}</span>
+    <header class="topbar"><h1>Purrfect Parlor</h1><span class="round">${S.finalRound ? 'Last round!' : 'Round ' + S.round} \u00b7 <b>${status}</b></span>
       <button class="iconbtn" data-a="menu" aria-label="Game menu"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
     <main class="board">
       <div class="opps" style="--n:${Math.max(others.length, 1)}">${others.map(p => oppHTML(S, p)).join('')}</div>
@@ -572,9 +629,8 @@ function render() {
         return `<button type="button" class="coin t-${t}${pick[t] ? ' sel' : ''}" data-coin="${t}" ${t === 'gold' ? 'aria-disabled="true"' : can || pick[t] ? '' : 'disabled'} aria-label="${TREAT_NAMES[t]}: ${S.bank[t]} left${pick[t] ? ', ' + pick[t] + ' picked' : ''}">
           <img src="${icon(t)}" alt=""><span class="n">${left}</span>${pick[t] ? `<span class="picked">${pick[t]}</span>` : ''}</button>`;
       }).join('')}</div>
-      ${meHTML(S, me, turn)}
+      ${meHTML(S, me, turn, { actions })}
     </main>
-    <div class="actionbar">${bar}</div>
   </div>`;
   prevMarket = new Set(marketNow);
   $app.onclick = onBoardClick;
@@ -595,7 +651,7 @@ function fitBoard() {
   game.style.setProperty('--cw', byWidth + 'px');
   const bs = getComputedStyle(board);
   const parts = [...board.children].filter(el => el !== market);
-  const used = game.querySelector('.topbar').offsetHeight + game.querySelector('.actionbar').offsetHeight
+  const used = game.querySelector('.topbar').offsetHeight
     + parseFloat(bs.paddingTop) + parseFloat(bs.paddingBottom) + parseFloat(bs.rowGap || 0) * (board.children.length - 1)
     + parts.reduce((a, el) => a + el.offsetHeight, 0) + 2;
   const rowGap = 6;

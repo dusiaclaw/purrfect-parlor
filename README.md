@@ -8,6 +8,8 @@ A cozy cat-café card game for phones. Collect treats, adopt cats and charm visi
 - Offline play on the same WiFi by scanning QR codes
 - Three art styles, which you can switch at any time in Settings: Cute pastel, Cozy café and Bold
 - Six colour palettes for each style: Classic, Rose, Peach, Mint, Sky and Lavender
+- A "Your turn!" summary shows what each opponent did since your last turn; tap to start your turn
+- Opponent chips show how many of each token they hold
 - Saves your game on this phone, so you can continue later
 - Installable as an app with the **Install game** button in Settings. Once installed, it opens and plays offline.
 

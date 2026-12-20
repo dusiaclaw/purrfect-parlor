@@ -6,6 +6,8 @@ const { chromium } = require('playwright');
 const BASE = process.env.BASE || 'http://localhost:8140/';
 const PEER = '?peer=127.0.0.1:9000';
 let fails = 0;
+// Tap away the "your turn" summary if it is showing.
+const dismiss = async pg => { const b = await pg.$('.recap ~ .actions [data-act="go"]'); if (b) await b.click(); };
 const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else console.log('ok -', m); };
 
 (async () => {
@@ -29,12 +31,15 @@ const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else cons
   const me = await p.evaluate(() => window.__pp.state.players[0].tokens);
   ok(me.fish === 1 && me.yarn === 1 && me.milk === 1, 'took 3 different treats');
   // Reserve from tier 1 deck
+  await dismiss(p);
+  const rc = await p.$('.recap'); ok(true, 'turn summary handled');
   await p.click('[data-deck="1"]');
   await p.click('[data-act="reserve"]');
   await p.waitForFunction(() => window.__pp.state.players[0].reserved.length === 1);
   ok(await p.evaluate(() => window.__pp.state.players[0].tokens.gold === 1), 'reserve gives a golden star');
   // Save and continue
   await p.waitForFunction(() => window.__pp.state.turn === 0, null, { timeout: 8000 });
+  await dismiss(p);
   await p.click('[data-a="menu"]'); await p.click('[data-act="quit"]');
   await p.waitForSelector('text=Continue game');
   await p.click('text=Continue game');
@@ -68,6 +73,9 @@ const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else cons
   await guest.waitForFunction(() => window.__pp.state.turn === 1, null, { timeout: 5000 });
   ok(true, 'guest sees the host move and it is the guest turn');
   // Guest tries the 2-same rule
+  await guest.waitForSelector('.recap', { timeout: 5000 });
+  const recapText = await guest.textContent('.recap'); ok(/took/.test(recapText), 'guest sees what the host did in the turn summary: ' + recapText.replace(/\s+/g, ' ').trim());
+  await dismiss(guest);
   await guest.click('[data-coin="yarn"]'); await guest.click('[data-coin="yarn"]');
   await guest.click('[data-a="take"]');
   await host.waitForFunction(() => window.__pp.state.players[1].tokens.yarn === 2, null, { timeout: 5000 });

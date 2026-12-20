@@ -43,8 +43,8 @@ export function patronHTML(id) {
 export function oppHTML(s, p) {
   const who = p.kind === 'cpu' ? 'Computer' : p.kind === 'remote' ? 'Online' : 'This phone';
   return `<button type="button" class="opp${s.turn === p.idx && s.phase !== 'over' ? ' turn' : ''}" data-opp="${p.idx}" aria-label="${esc(p.name)}, ${points(p)} points${s.turn === p.idx ? ', playing now' : ''}">
-    <img src="${icon(p.avatar)}" alt=""><span class="nm"><b>${esc(p.name)}</b><small>${p.cards.length} cards · ${tokenCount(p)} tok</small></span>
-    <span class="pts">${points(p)}</span></button>`;
+    <img src="${icon(p.avatar)}" alt=""><span class="nm"><b>${esc(p.name)}</b></span><span class="pts">${points(p)}</span>
+    <span class="otoks" aria-label="Tokens: ${ALL_TOKENS.map(t => p.tokens[t] + ' ' + TREAT_NAMES[t]).join(', ')}">${ALL_TOKENS.map(t => `<span class="ot t-${t}${p.tokens[t] ? '' : ' zero'}">${p.tokens[t]}</span>`).join('')}</span></button>`;
 }
 
 export function holdingsHTML(p) {
@@ -61,11 +61,11 @@ export function miniCardHTML(id, affordable) {
     <img src="${cardArt(c)}" alt=""><span class="mb t-${c.bonus}">${c.points || ''}</span></button>`;
 }
 
-export function meHTML(s, p, myTurn, { interactive = true } = {}) {
+export function meHTML(s, p, myTurn, { interactive = true, actions = '' } = {}) {
   const res = p.reserved.map(id => interactive ? miniCardHTML(id, myTurn && canAfford(p, CARDS[id])) : miniCardHTML(id, false).replace('<button', '<button disabled')).join('');
   return `<section class="me${myTurn ? ' turn' : ''}" aria-label="${esc(p.name)}'s parlor">
-    <div class="head"><img src="${icon(p.avatar)}" alt=""><b>${esc(p.name)}${p.patrons.length ? ' \u00b7 ' + p.patrons.length + '\u2605' : ''}</b>
-      ${p.reserved.length ? `<span class="minis" aria-label="Reserved cards">${res}</span>` : ''}<span class="pts">${points(p)}</span></div>
+    <div class="head"><img src="${icon(p.avatar)}" alt="">${actions ? `<span class="acts">${actions}</span>` : `<b>${esc(p.name)}${p.patrons.length ? ' \u00b7 ' + p.patrons.length + '\u2605' : ''}</b>
+      ${p.reserved.length ? `<span class="minis" aria-label="Reserved cards">${res}</span>` : ''}`}<span class="pts">${points(p)}</span></div>
     <div class="holdings">${holdingsHTML(p)}</div>
   </section>`;
 }

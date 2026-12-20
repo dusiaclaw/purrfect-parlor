@@ -143,18 +143,22 @@ body[data-theme="bold"] .error { color: #7A0016; }
 .game { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; --cw: 70px; }
 .topbar { background: var(--head-bg); color: var(--head-ink); display: flex; align-items: center; gap: 8px; padding: max(8px, env(safe-area-inset-top)) 10px 6px 14px; }
 .topbar h1 { font-size: 22px; flex: 1; }
-.topbar .round { font-size: 12px; font-weight: 800; }
+.topbar .round { font-size: 12px; font-weight: 800; text-align: right; }
+.topbar .round b { font-weight: 900; }
 .iconbtn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .board { display: flex; flex-direction: column; gap: 6px; padding: 2px 8px 4px; flex: 1; min-height: 0; justify-content: space-evenly; }
 
 .opps { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 6px; }
 .opp {
-  display: flex; align-items: center; gap: 6px; padding: 3px 6px; min-height: 44px; text-align: left;
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 5px; row-gap: 3px; padding: 4px 5px; text-align: left;
   background: var(--panel); border: var(--border); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer;
 }
 .opp.turn { outline: 3px solid var(--btn); outline-offset: 1px; }
-.opp img { width: 32px; height: 32px; object-fit: contain; flex: none; }
+.opp img { width: 26px; height: 26px; object-fit: contain; flex: none; }
 .opp .nm { display: flex; flex-direction: column; min-width: 0; line-height: 1.1; flex: 1; }
+.opp .otoks { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 1px; }
+.ot { width: 16px; height: 16px; border-radius: 50%; border: var(--chip-border); font-size: 10px; font-weight: 900; line-height: 1; display: flex; align-items: center; justify-content: center; flex: none; }
+.ot.zero { opacity: .3; }
 .opp .nm b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .opp .nm small { font-size: 11px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .opp .pts { font-family: var(--font-h); font-weight: var(--h-weight); font-size: 20px; }
@@ -188,13 +192,13 @@ body[data-theme="bold"] .error { color: #7A0016; }
 }
 .card .banner b { font-family: var(--font-h); font-weight: var(--h-weight); font-size: clamp(13px, calc(var(--cw) * .3), 24px); line-height: 1; color: var(--ink); }
 .card .banner .tok { width: 44%; height: auto; aspect-ratio: 1; }
-.card .costs { position: absolute; left: 3px; bottom: 3px; top: 27%; display: flex; flex-direction: column-reverse; flex-wrap: wrap; align-content: flex-start; gap: 2px; }
+.card .costs { position: absolute; left: 3px; bottom: 3px; display: flex; flex-direction: column-reverse; gap: 2px; }
 .card.affordable::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--btn); border-radius: inherit; pointer-events: none; }
 .card.new { animation: pop .45s ease-out; }
 @keyframes pop { from { transform: scale(.85); opacity: .3; } to { transform: none; opacity: 1; } }
 
 .cost {
-  --cs: clamp(14px, calc(var(--cw) * .25), 22px);
+  --cs: clamp(12px, calc(var(--cw) * .235 - 1px), 22px);
   width: var(--cs); height: var(--cs); border-radius: 50%; border: var(--chip-border); flex: none;
   display: flex; align-items: center; justify-content: center; font-size: calc(var(--cs) * .6); font-weight: 900; line-height: 1;
 }
@@ -230,7 +234,9 @@ body[data-theme="bold"] .error { color: #7A0016; }
 
 .me { background: var(--panel); border: var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 5px 10px 6px; display: flex; flex-direction: column; gap: 4px; }
 .me.turn { outline: 3px solid var(--btn); outline-offset: 1px; }
-.me .head { display: flex; align-items: center; gap: 8px; }
+.me .head { display: flex; align-items: center; gap: 8px; min-height: 38px; }
+.me .acts { flex: 1; display: flex; gap: 6px; min-width: 0; }
+.me .acts .btn { min-height: 36px; padding: 4px 10px; font-size: 15px; white-space: nowrap; }
 .me .head img { width: 30px; height: 30px; object-fit: contain; }
 .me .head b { flex: 1; font-size: 14px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .me .head .pts { font-family: var(--font-h); font-weight: var(--h-weight); font-size: 22px; min-width: 28px; text-align: right; }
@@ -281,7 +287,7 @@ body[data-theme="bold"] .error { color: #7A0016; }
 .trophy { width: 110px; align-self: center; }
 
 #toast {
-  position: fixed; left: 50%; top: max(58px, calc(env(safe-area-inset-top) + 50px)); transform: translateX(-50%); max-width: 90vw; z-index: 30;
+  position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%); max-width: 90vw; z-index: 30;
   background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 999px; font-size: 14px; font-weight: 800;
   opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center;
 }
@@ -309,3 +315,17 @@ body[data-theme="bold"] .error { color: #7A0016; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- turn summary ---------- */
+.recap { display: flex; flex-direction: column; gap: 8px; }
+.rc { display: flex; align-items: center; gap: 10px; background: var(--panel); border: var(--border); border-radius: var(--radius); padding: 6px 10px; }
+.rc .av { width: 38px; height: 38px; object-fit: contain; flex: none; }
+.rc .rt { flex: 1; display: flex; flex-direction: column; font-size: 14px; line-height: 1.25; min-width: 0; }
+.rc .rv { display: flex; gap: 6px; align-items: center; flex: none; --cw: 52px; }
+.rc .rv .card { width: 52px; cursor: default; }
+.rc .rv .card .banner b { font-size: 15px; }
+.rtok { position: relative; display: inline-flex; }
+.rtok .tok { width: 34px; height: 34px; }
+.rtok b { position: absolute; right: -4px; bottom: -4px; background: var(--panel); border: var(--chip-border); border-radius: 9px; min-width: 18px; height: 18px; font-size: 11px; display: flex; align-items: center; justify-content: center; }
+.rpat { display: flex; flex-direction: column; align-items: center; font-weight: 900; font-size: 12px; }
+.rpat img { width: 40px; height: 40px; object-fit: contain; }
