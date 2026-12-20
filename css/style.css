@@ -318,10 +318,10 @@ body[data-theme="bold"] .error { color: #7A0016; }
 
 /* ---------- turn summary ---------- */
 .recap { display: flex; flex-direction: column; gap: 8px; }
-.rc { display: flex; align-items: center; gap: 10px; background: var(--panel); border: var(--border); border-radius: var(--radius); padding: 6px 10px; }
+.rc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--panel); border: var(--border); border-radius: var(--radius); padding: 6px 10px; }
 .rc .av { width: 38px; height: 38px; object-fit: contain; flex: none; }
-.rc .rt { flex: 1; display: flex; flex-direction: column; font-size: 14px; line-height: 1.25; min-width: 0; }
-.rc .rv { display: flex; gap: 6px; align-items: center; flex: none; --cw: 52px; }
+.rc .rt { flex: 1 1 130px; display: flex; flex-direction: column; font-size: 14px; line-height: 1.25; min-width: 0; }
+.rc .rv { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; flex: 0 1 auto; margin-left: auto; --cw: 52px; }
 .rc .rv .card { width: 52px; cursor: default; }
 .rc .rv .card .banner b { font-size: 15px; }
 .rtok { position: relative; display: inline-flex; }

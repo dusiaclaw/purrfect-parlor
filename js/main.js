@@ -9,7 +9,7 @@ import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
 import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
 
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -504,7 +504,7 @@ function recordMoves(prev) {
   if ((S.moveNo || 0) !== (prev.moveNo || 0) && S.lastAction) {
     const e = { ...S.lastAction, patrons: [] };
     recaps[e.who] = [];
-    S.players.forEach(p => { if (p.idx !== e.who) (recaps[p.idx] = recaps[p.idx] || []).push(e); });
+    S.players.forEach(p => { if (p.idx !== e.who) (recaps[p.idx] = recaps[p.idx] || []).push({ ...e, patrons: [] }); });
   }
   S.players.forEach((p, i) => {
     const before = prev.players[i] ? prev.players[i].patrons : [];
@@ -515,7 +515,7 @@ function recordMoves(prev) {
       const list = recaps[q.idx] = recaps[q.idx] || [];
       let e = [...list].reverse().find(x => x.who === i);
       if (!e) { e = { who: i, type: 'patron', patrons: [] }; list.push(e); }
-      e.patrons.push(...gained);
+      e.patrons.push(...gained.filter(id => !e.patrons.includes(id)));
     });
   });
 }
