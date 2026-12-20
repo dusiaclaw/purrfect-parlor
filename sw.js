@@ -1,6 +1,6 @@
 // Service worker: lets the installed game open and play without internet.
 // Network first (so updates show up straight away), cache as the fallback.
-const CACHE = 'purrfect-parlor-v1.3.0';
+const CACHE = 'purrfect-parlor-v1.3.1';
 const TREATS = ['fish', 'yarn', 'catnip', 'milk', 'mouse'];
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
