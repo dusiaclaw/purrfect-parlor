@@ -8,7 +8,7 @@ import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
 import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -682,10 +682,13 @@ function onBoardClick(e) {
     if (t === 'gold') { toast('Golden stars come from reserving a card.'); return; }
     if (!myTurn()) return;
     play('tap');
-    // Tap again to remove; tapping a picked single when it can become a pair makes a pair.
-    if (pick[t] && !canAdd(t)) { pick[t]--; if (!pick[t]) delete pick[t]; }
-    else if (canAdd(t)) pick[t] = (pick[t] || 0) + 1;
+    // Tapping a picked treat again makes a pair when allowed. If only this treat is
+    // picked and the pile is too small for a pair, explain instead of silently undoing.
+    const only = TREATS.filter(x => pick[x]).length === 1 && pick[t] === 1;
+    if (canAdd(t)) pick[t] = (pick[t] || 0) + 1;
+    else if (only && S.bank[t] < 4) { play('error'); toast(`2 of the same needs 4 in the pile. Only ${S.bank[t]} ${TREAT_NAMES[t].toLowerCase()} left.`, 3200); return; }
     else if (pick[t]) { pick[t]--; if (!pick[t]) delete pick[t]; }
+    else { play('error'); toast(TREATS.some(x => pick[x] > 1) ? 'You\u2019re taking 2 of one kind: that\u2019s your whole pick.' : 'Take 3 different, or 2 of one kind.', 2600); return; }
     render();
     return;
   }
