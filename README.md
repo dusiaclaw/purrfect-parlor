@@ -10,6 +10,8 @@ A cozy cat-café card game for phones. Collect treats, adopt cats and charm visi
 - Six colour palettes for each style: Classic, Rose, Peach, Mint, Sky and Lavender
 - A "Your turn!" summary shows what each opponent did since your last turn; tap to start your turn
 - Opponent chips show how many of each token they hold
+- End-of-game results with a score race chart (points after every round) and a stats table
+- Hall of fame on this phone: records, totals, wins against each computer level and online, and your recent games
 - Saves your game on this phone, so you can continue later
 - Installable as an app with the **Install game** button in Settings. Once installed, it opens and plays offline.
 
@@ -77,6 +79,7 @@ js/ai.js              Computer players
 js/view.js            HTML for cards, tokens and the board
 js/main.js            Screens, game flow, computer turns and online play
 js/sound.js           Synthesized sound effects
+js/stats.js           End-of-game charts and stats, Hall of fame records
 js/net/               Room codes (PeerJS), QR pairing (WebRTC) and QR tools
 sw.js                 Service worker: offline play for the installed app
 assets/cards/         Card artwork (tier and treat) and card backs

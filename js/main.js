@@ -4,11 +4,12 @@ import { TREATS, ALL_TOKENS, CARDS, PATRONS, TREAT_NAMES, MAX_TOKENS, MAX_RESERV
 import { chooseAction } from './ai.js';
 import { esc, AVATARS, icon, backArt, cardHTML, patronHTML, oppHTML, meHTML, payHTML, describeAction, tokenImg, costChips } from './view.js';
 import { play, setSound, unlock } from './sound.js';
+import { recordGame, loadHof, resetHof, scoreRaceSVG, wireScoreRace, legendHTML, statsTableHTML, highlights, hofRecordsHTML, hofTotalsHTML, recentSVG, wireRecent, recentListHTML } from './stats.js';
 import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
 import { createOffer, answerOffer } from './net/manual.js';
 import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
 
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -84,12 +85,13 @@ function menu() {
       <button class="btn ${canContinue ? '' : 'primary'}" data-go="local">Play on this phone</button>
       <button class="btn" data-go="host">Host online game</button>
       <button class="btn" data-go="join">Join online game</button>
+      <button class="btn" data-go="hof">Hall of fame</button>
       <div class="row"><button class="btn grow" data-go="rules">How to play</button><button class="btn grow" data-go="settings">Settings</button></div>
     </div>
     <p class="note" style="text-align:center">v${VERSION}</p>
   </main>`, {
     cont: () => { mode = 'local'; S = saved; mySeat = S.players.findIndex(p => p.kind === 'human'); startGameView(); },
-    local: localSetup, host: hostSetup, join: joinScreen, rules: rulesScreen, settings: () => settingsScreen(menu),
+    local: localSetup, host: hostSetup, join: joinScreen, rules: rulesScreen, settings: () => settingsScreen(menu), hof: () => hofScreen('records'),
   });
 }
 
@@ -819,15 +821,29 @@ function rulesSheet() {
     <div class="actions"><button class="btn primary" data-act="close">Got it</button></div>`, () => closeModal());
 }
 
-function gameOver() {
+let overTab = 'results';
+function gameOver(tab) {
   if (!S || S.phase !== 'over') return;
+  const seat = mode === 'local' ? 0 : mySeat;
+  const first = !tab;
+  $toast.classList.remove('show');
+  if (first) { recordGame(S, seat, mode); overTab = 'results'; }
+  else overTab = tab;
   const w = S.players[S.winner];
   const iWon = mode === 'local' ? w.kind === 'human' : S.winner === mySeat;
-  play(iWon ? 'win' : 'patron');
-  modal(`<img class="trophy" src="${icon('trophy')}" alt="">
+  if (first) play(iWon ? 'win' : 'patron');
+  const tabs = [['results', 'Results'], ['race', 'Score race'], ['stats', 'Stats']]
+    .map(([k, l]) => `<button class="btn small ${overTab === k ? 'primary' : ''}" data-act="tab" data-t="${k}" aria-pressed="${overTab === k}">${l}</button>`).join('');
+  let body = '';
+  if (overTab === 'results') body = `<img class="trophy" src="${icon('trophy')}" alt="">
     <h2 style="text-align:center">${esc(w.name)} wins!</h2>
-    <div class="ranking">${S.ranking.map((i, k) => { const p = S.players[i]; return `<div class="r"><span>${k + 1}.</span><img src="${icon(p.avatar)}" alt=""><b>${esc(p.name)}</b><small>${p.cards.length} cards</small><span class="pts">${points(p)}</span></div>`; }).join('')}</div>
-    <div class="actions"><button class="btn" data-act="close">View board</button>${mode !== 'guest' ? '<button class="btn" data-act="again">Play again</button>' : ''}<button class="btn primary" data-act="menu">Menu</button></div>`, a => {
+    <p class="note" style="text-align:center;margin:0">${highlights(S, seat)}</p>
+    <div class="ranking">${S.ranking.map((i, k) => { const p = S.players[i]; return `<div class="r"><span>${k + 1}.</span><img src="${icon(p.avatar)}" alt=""><b>${esc(p.name)}</b><small>${p.cards.length} cards</small><span class="pts">${points(p)}</span></div>`; }).join('')}</div>`;
+  else if (overTab === 'race') body = `<h2>Score race</h2>${legendHTML(S)}<div class="chartbox">${scoreRaceSVG(S)}<div class="ctip" hidden></div></div><p class="note">Tap or drag on the chart to see the scores after each round.</p>`;
+  else body = `<h2>Stats</h2><div class="tablebox">${statsTableHTML(S)}</div>`;
+  const sheet = modal(`<div class="tabs">${tabs}</div>${body}
+    <div class="actions"><button class="btn" data-act="close">Board</button>${mode !== 'guest' ? '<button class="btn" data-act="again">Play again</button>' : ''}<button class="btn primary" data-act="menu">Menu</button></div>`, (a, b) => {
+    if (a === 'tab') gameOver(b.dataset.t);
     if (a === 'close') closeModal();
     if (a === 'menu') { S = null; menu(); }
     if (a === 'again') {
@@ -837,6 +853,31 @@ function gameOver() {
       broadcastState(); startGameView();
     }
   });
+  if (overTab === 'race') wireScoreRace(sheet, S);
+}
+
+function hofScreen(tab = 'records') {
+  const h = loadHof();
+  const tabs = [['records', 'Records'], ['totals', 'Totals'], ['recent', 'Recent']]
+    .map(([k, l]) => `<button class="btn small ${tab === k ? 'primary' : ''}" data-go="tab" data-t="${k}" aria-pressed="${tab === k}">${l}</button>`).join('');
+  let body = '';
+  if (tab === 'records') body = hofRecordsHTML(h);
+  else if (tab === 'totals') body = hofTotalsHTML(h);
+  else body = `<div class="panel"><div class="ptitle">Your score, last ${Math.min(10, h.recent.length)} games <span class="note">\u2605 = win</span></div><div class="chartbox">${recentSVG(h)}<div class="ctip" hidden></div></div></div>${recentListHTML(h)}`;
+  screen(`<main class="screen fit">
+    <div class="row"><button class="linkbtn back" data-go="back">\u2039 Back</button><h2 class="grow">Hall of fame</h2>${h.games ? '<button class="linkbtn" data-go="reset">Reset</button>' : ''}</div>
+    <div class="tabs">${tabs}</div>
+    ${h.games || tab === 'recent' ? body : `<div class="hero"><img src="${icon('trophy')}" alt="" style="height:120px;width:auto"><p>No games yet. Finish a game and your records will appear here.</p></div>`}
+    <p class="note">Records are kept on this device${settings.name ? ' for ' + esc(settings.name) : ''}.</p>
+  </main>`, {
+    back: menu,
+    tab: b => hofScreen(b.dataset.t),
+    reset: () => modal(`<h2>Reset the Hall of fame?</h2><p>All records and totals on this device will be deleted.</p>
+      <div class="actions"><button class="btn" data-act="close">Keep</button><button class="btn primary" data-act="reset">Reset</button></div>`, a => {
+      closeModal(); if (a === 'reset') { resetHof(); hofScreen(tab); }
+    }),
+  });
+  if (tab === 'recent') wireRecent($app, h);
 }
 
 // ---------- install ----------

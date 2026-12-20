@@ -74,6 +74,8 @@ function shuffle(arr, rand) {
   for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
   return arr;
 }
+const newStats = () => ({ taken: 0, reserved: 0, goldSpent: 0, tiers: { 1: 0, 2: 0, 3: 0 } });
+function st(p) { return p.stats || (p.stats = newStats()); }
 const zero = () => ({ fish: 0, yarn: 0, catnip: 0, milk: 0, mouse: 0, gold: 0 });
 
 // ---------- setup ----------
@@ -92,8 +94,8 @@ export function newGame(seats, seed = Date.now()) {
   const patrons = shuffle(Object.keys(PATRONS), rand).slice(0, n + 1);
   return {
     v: 1, seed, turn: 0, round: 1, phase: 'play', finalRound: false, winner: null,
-    players: seats.map((s, i) => ({ ...s, idx: i, tokens: zero(), cards: [], reserved: [], patrons: [] })),
-    bank, decks, market, patrons, log: [], lastAction: null,
+    players: seats.map((s, i) => ({ ...s, idx: i, tokens: zero(), cards: [], reserved: [], patrons: [], stats: newStats() })),
+    bank, decks, market, patrons, log: [], lastAction: null, history: [seats.map(() => 0)], started: Date.now(),
   };
 }
 
@@ -178,7 +180,7 @@ export function apply(state, action) {
     case 'take': {
       const why = checkTake(s, action.pick);
       if (why) throw new Error(why);
-      for (const t of TREATS) { const n = action.pick[t] || 0; s.bank[t] -= n; p.tokens[t] += n; }
+      for (const t of TREATS) { const n = action.pick[t] || 0; s.bank[t] -= n; p.tokens[t] += n; st(p).taken += n; }
       s.lastAction = { who: p.idx, type: 'take', pick: action.pick }; s.moveNo = (s.moveNo || 0) + 1;
       s.log.push(`${name} took ${fmt(action.pick)}`);
       return afterMain(s);
@@ -196,6 +198,7 @@ export function apply(state, action) {
         refill(s, f.tier, f.i);
       }
       p.reserved.push(id);
+      st(p).reserved++;
       const gotGold = s.bank.gold > 0;
       if (gotGold) { s.bank.gold--; p.tokens.gold++; }
       s.lastAction = { who: p.idx, type: 'reserve', id, blind: !!action.tier }; s.moveNo = (s.moveNo || 0) + 1;
@@ -211,6 +214,7 @@ export function apply(state, action) {
       for (const t of ALL_TOKENS) { p.tokens[t] -= pay[t]; s.bank[t] += pay[t]; }
       if (f.where === 'market') refill(s, f.tier, f.i); else p.reserved.splice(f.i, 1);
       p.cards.push(card.id);
+      st(p).tiers[card.tier]++; st(p).goldSpent += pay.gold;
       s.lastAction = { who: p.idx, type: 'buy', id: card.id }; s.moveNo = (s.moveNo || 0) + 1;
       s.log.push(`${name} adopted a tier ${card.tier} card${card.points ? ` (+${card.points})` : ''}`);
       return afterMain(s);
@@ -266,13 +270,15 @@ function endTurn(s) {
   const last = s.turn === s.players.length - 1;
   if (last && s.finalRound) { finish(s); return s; }
   s.turn = (s.turn + 1) % s.players.length;
-  if (s.turn === 0) s.round++;
+  if (s.turn === 0) { s.round++; (s.history = s.history || []).push(s.players.map(points)); }
   // A player with no legal move passes automatically.
   if (!hasMove(s)) { s.log.push(`${current(s).name} had no move and passed`); return endTurn(s); }
   return s;
 }
 function finish(s) {
   s.phase = 'over';
+  s.ended = Date.now();
+  (s.history = s.history || []).push(s.players.map(points));
   const ranked = [...s.players].sort((a, b) => points(b) - points(a) || a.cards.length - b.cards.length);
   s.winner = ranked[0].idx;
   s.ranking = ranked.map(p => p.idx);
