@@ -58,9 +58,10 @@ export function patronHTML(id) {
 }
 
 export function oppHTML(s, p) {
-  const who = p.kind === 'cpu' ? 'Computer' : p.kind === 'remote' ? 'Online' : 'This phone';
+  const own = bonuses(p);
   return `<button type="button" class="opp${s.turn === p.idx && s.phase !== 'over' ? ' turn' : ''}" data-opp="${p.idx}" aria-label="${esc(p.name)}, ${points(p)} points${s.turn === p.idx ? ', playing now' : ''}">
     <img src="${icon(p.avatar)}" alt="" ${s.mode === 'territory' ? `class="seatring" style="border-color:${SEAT_COLORS[p.idx]}"` : ''}><span class="nm"><b>${esc(p.name)}</b></span><span class="pts">${points(p)}</span>
+    <span class="ocards" aria-label="Cards: ${TREATS.map(t => own[t] + ' ' + TREAT_NAMES[t]).join(', ')}">${TREATS.map(t => `<span class="oc t-${t}${own[t] ? '' : ' zero'}">${own[t]}</span>`).join('')}<span class="oc gap"></span></span>
     <span class="otoks" aria-label="Tokens: ${ALL_TOKENS.map(t => p.tokens[t] + ' ' + TREAT_NAMES[t]).join(', ')}">${ALL_TOKENS.map(t => `<span class="ot t-${t}${p.tokens[t] ? '' : ' zero'}">${p.tokens[t]}</span>`).join('')}</span></button>`;
 }
 

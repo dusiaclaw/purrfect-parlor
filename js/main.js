@@ -8,7 +8,7 @@ import { play, setSound, unlock } from './sound.js';
 import { recordGame, loadHof, resetHof, scoreRaceSVG, wireScoreRace, legendHTML, statsTableHTML, highlights, hofRecordsHTML, hofTotalsHTML, recentSVG, wireRecent, recentListHTML } from './stats.js';
 import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
 
-const VERSION = '1.3.5';
+const VERSION = '1.3.6';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -74,24 +74,57 @@ function screen(html, handlers = {}) {
   const h = $app.querySelector('h1, h2'); if (h) { h.setAttribute('tabindex', '-1'); }
 }
 
+// ----- home -----
+const glyph = d => `<svg class="gl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const GLYPH = {
+  host: glyph('<path d="M4 11 12 4l8 7v9H4z"/><path d="M10 20v-5h4v5"/>'),
+  join: glyph('<path d="M14 4h6v16h-6"/><path d="M4 12h10M10 8l4 4-4 4"/>'),
+  cup: glyph('<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.5 5M17 6h3c0 3-1 5-3.5 5M12 14v4M8 20h8"/>'),
+  book: glyph('<path d="M12 6c-2-1.6-5-2-8-2v14c3 0 6 .4 8 2 2-1.6 5-2 8-2V4c-3 0-6 .4-8 2zM12 6v14"/>'),
+  gear: glyph('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>'),
+};
+// The parlor window behind the cats. Colours come from the theme.
+const lamp = (x, y) => `<g class="lamp"><path d="M${x} 22V${y}" stroke="var(--h-dark)" stroke-width="2"/><circle cx="${x}" cy="${y + 16}" r="34" fill="#FFE9A8" opacity=".38"/><circle cx="${x}" cy="${y + 17}" r="6" fill="#FFF6D2"/><path d="M${x - 17} ${y + 16}c0-11 7-17 17-17s17 6 17 17z" fill="var(--btn)" stroke="var(--h-dark)" stroke-width="2"/></g>`;
+const HOME_SCENE = `<svg class="window" viewBox="0 0 400 420" aria-hidden="true">
+  <defs><linearGradient id="hsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#93CDF1"/><stop offset=".6" stop-color="#FFE3C2"/><stop offset="1" stop-color="#FFC2AE"/></linearGradient><clipPath id="hpane"><path d="M58 422V178a142 142 0 0 1 284 0v244z"/></clipPath></defs>
+  <g clip-path="url(#hpane)"><rect x="50" y="20" width="300" height="410" fill="url(#hsky)"/><circle cx="268" cy="222" r="27" fill="#FFF4CF"/>
+    <g fill="#fff" opacity=".85"><ellipse cx="128" cy="150" rx="27" ry="8"/><ellipse cx="143" cy="142" rx="16" ry="10"/><ellipse cx="292" cy="122" rx="25" ry="8"/><ellipse cx="280" cy="115" rx="13" ry="8"/></g>
+    <g transform="translate(0 130)"><path d="M50 190l28-22 28 22v-34l24-19 25 19v30h24v-40l22-17 22 17v34l30-24 30 24v-20l26-19 30 19v150H50z" fill="#B98FA6" opacity=".6"/>
+    <g fill="#FFE9A8"><rect x="121" y="166" width="8" height="11" rx="1"/><rect x="138" y="166" width="8" height="11" rx="1"/><rect x="190" y="160" width="8" height="11" rx="1"/><rect x="207" y="160" width="8" height="11" rx="1"/><rect x="312" y="180" width="8" height="11" rx="1"/></g></g></g>
+  <path d="M200 36v386M58 178h284M58 300h284" fill="none" stroke="var(--h-frame)" stroke-width="6"/>
+  <path d="M58 422V178a142 142 0 0 1 284 0v244" fill="none" stroke="var(--h-dark)" stroke-width="15" opacity=".3"/>
+  <path d="M58 422V178a142 142 0 0 1 284 0v244" fill="none" stroke="var(--h-frame)" stroke-width="11"/>
+  <g class="lamps">${lamp(138, 66)}${lamp(262, 66)}</g>
+  <g transform="translate(0 58) scale(1 1.28)"><path d="M14-30h100c4 72-14 128-62 164-8 40-6 80-2 160H14z" fill="var(--btn)"/><path d="M386-30H286c-4 72 14 128 62 164 8 40 6 80 2 160h36z" fill="var(--btn)"/>
+  <path d="M46-30c2 60-4 110-14 160M78-30c0 60-10 108-36 152M354-30c-2 60 4 110 14 160M322-30c0 60 10 108 36 152" fill="none" stroke="var(--h-dark)" stroke-width="2" opacity=".22"/>
+  <path d="M16 134q18 9 39 1M345 135q21 8 39-1" fill="none" stroke="var(--c-gold)" stroke-width="7" stroke-linecap="round"/></g>
+  <path d="M10 19h380" stroke="var(--h-dark)" stroke-width="7" stroke-linecap="round"/><circle cx="9" cy="19" r="7" fill="var(--c-gold)" stroke="var(--h-dark)" stroke-width="2"/><circle cx="391" cy="19" r="7" fill="var(--c-gold)" stroke="var(--h-dark)" stroke-width="2"/>
+</svg>`;
+
 function menu() {
   leaveNet();
   const saved = load('pp-save', null);
   const canContinue = saved && saved.v === 2 && saved.phase !== 'over'; // v1 saves used the old card set
-  screen(`<main class="screen">
-    <div class="hero"><img src="${icon('mascot')}" alt=""><h1>Purrfect Parlor</h1><p>Collect treats, adopt cats, charm visitors.</p></div>
-    <div class="menu">
-      ${canContinue ? `<button class="btn primary" data-go="cont">Continue game</button>` : ''}
-      <button class="btn ${canContinue ? '' : 'primary'}" data-go="local">Play on this phone</button>
-      <button class="btn" data-go="host">Host online game</button>
-      <button class="btn" data-go="join">Join online game</button>
-      <button class="btn" data-go="hof">Hall of fame</button>
-      <div class="row"><button class="btn grow" data-go="rules">How to play</button><button class="btn grow" data-go="settings">Settings</button></div>
+  viewMode('market'); // plain cards, without personalities
+  const show = ['3fi1', '3ca2', '3ya3', '3mi2', '3mo1'].map((id, i) => `<span class="slot s${i}"><button type="button" class="pet" data-go="pet" tabindex="-1">${cardHTML(id, { tag: 'div' })}</button></span>`).join('');
+  const treats = ALL_TOKENS.map(t => `<button type="button" class="pet" data-go="pet" tabindex="-1">${tokenImg(t)}</button>`).join('');
+  screen(`<main class="home">
+    <div class="awning" aria-hidden="true"></div>
+    <header class="sign"><h1>Purrfect Parlor</h1><p>Collect treats, adopt cats, charm visitors.</p></header>
+    <div class="scene">${HOME_SCENE}
+      <div class="show" aria-hidden="true"><img class="guest g1" src="${icon('grandma')}" alt=""><img class="guest g2" src="${icon('baker')}" alt=""><div class="fan">${show}</div><div class="treats">${treats}</div></div>
     </div>
-    <p class="note" style="text-align:center">v${VERSION}</p>
+    <div class="counter"><div class="counter-in">
+      ${canContinue ? `<button class="btn primary big" data-go="cont">Continue game</button>` : ''}
+      <button class="btn big ${canContinue ? '' : 'primary'}" data-go="local">Play on this phone</button>
+      <div class="two"><button class="btn" data-go="host">${GLYPH.host}<span>Host online game</span></button><button class="btn" data-go="join">${GLYPH.join}<span>Join online game</span></button></div>
+      <div class="three"><button class="btn" data-go="hof">${GLYPH.cup}<span>Hall of fame</span></button><button class="btn" data-go="rules">${GLYPH.book}<span>How to play</span></button><button class="btn" data-go="settings">${GLYPH.gear}<span>Settings</span></button></div>
+      <p class="ver">v${VERSION}</p>
+    </div></div>
   </main>`, {
     cont: () => { mode = 'local'; S = saved; mySeat = S.players.findIndex(p => p.kind === 'human'); startGameView(); },
     local: localSetup, host: hostSetup, join: joinScreen, rules: () => rulesScreen(), settings: () => settingsScreen(menu), hof: () => hofScreen('records'),
+    pet: b => { b.classList.remove('hop'); void b.offsetWidth; b.classList.add('hop'); },
   });
 }
 
@@ -717,18 +750,26 @@ function fitBoard() {
   const H = window.innerHeight;
   const W = board.clientWidth - parseFloat(getComputedStyle(board).paddingLeft) * 2;
   const gap = 5;
-  // Width limit: a deck column (0.55 of a card) plus 4 cards and 4 gaps.
-  const byWidth = (W - 4 * gap) / 4.55;
-  game.style.setProperty('--cw', byWidth + 'px');
-  const bs = getComputedStyle(board);
-  const parts = [...board.children].filter(el => el !== market);
-  const used = game.querySelector('.topbar').offsetHeight
-    + parseFloat(bs.paddingTop) + parseFloat(bs.paddingBottom) + parseFloat(bs.rowGap || 0) * (board.children.length - 1)
-    + parts.reduce((a, el) => a + el.offsetHeight, 0) + 2;
-  const rowGap = 6;
-  const cardH = (H - used - 2 * rowGap) / 3;
-  const byHeight = cardH * 163 / 222;
-  const cw = Math.max(40, Math.min(byWidth, byHeight, 120));
+  // Opponents' card counts need an extra row: show it only if the market cards stay a good size.
+  const size = () => {
+    // Width limit: a deck column (0.55 of a card) plus 4 cards and 4 gaps.
+    const byWidth = (W - 4 * gap) / 4.55;
+    game.style.setProperty('--cw', byWidth + 'px');
+    const bs = getComputedStyle(board);
+    const parts = [...board.children].filter(el => el !== market);
+    const used = game.querySelector('.topbar').offsetHeight
+      + parseFloat(bs.paddingTop) + parseFloat(bs.paddingBottom) + parseFloat(bs.rowGap || 0) * (board.children.length - 1)
+      + parts.reduce((a, el) => a + el.offsetHeight, 0) + 2;
+    const rowGap = 6;
+    const cardH = (H - used - 2 * rowGap) / 3;
+    const byHeight = cardH * 163 / 222;
+    return Math.max(40, Math.min(byWidth, byHeight, 120));
+  };
+  game.classList.remove('oppcards');
+  let cw = size();
+  game.classList.add('oppcards');
+  const withCards = size();
+  if (withCards > 40 && withCards >= Math.min(cw * .98, 58)) cw = withCards; else game.classList.remove('oppcards');
   game.style.setProperty('--cw', cw + 'px');
 }
 let fitTimer = 0;
