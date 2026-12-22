@@ -17,6 +17,8 @@ A cozy cat-café card game for phones. Collect treats, adopt cats and charm visi
 
 ## How to play
 
+Everyone rolls a die to decide who starts: the highest goes first, and ties roll again.
+
 On your turn, do one of these:
 
 - **Take treats:** 3 different kinds, or 2 of the same kind if at least 4 are in that pile. (In Café you take a whole tray instead.)
@@ -69,6 +71,8 @@ Then open http://localhost:8140. The game does not work from `file://`.
 ```sh
 node tests/rules.test.mjs   # 600 computer-only games over all modes, plus mode rules
 node tests/modes.cjs        # Playwright: plays each mode to the end by tapping
+node tests/dice.cjs         # Playwright: dice for the first turn, on one phone and online
+node tests/visit.cjs        # Playwright: popup when a patron visits
 node tests/e2e.cjs          # Playwright: local game, then online host + guest
 node tests/fit.cjs          # Playwright: no screen needs scrolling on 5 phone sizes
 ```

@@ -19,6 +19,8 @@ const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else cons
     while (steps++ < 900) {
       const st = await p.evaluate(() => { const s = window.__pp.state; return { over: s.phase === 'over', turn: s.turn, phase: s.phase, round: s.round, sheet: !!document.querySelector('.sheet') }; });
       if (st.over) break;
+      if (await p.$('.dicebox')) { if (await p.$('.r.starts')) { if (!seen.has('dice')) { seen.add('dice'); await shot('dice'); } await p.click('[data-act="go"]').catch(() => {}); } else await p.waitForTimeout(60); continue; }
+      if (await p.$('.visit')) { if (!seen.has('visit')) { seen.add('visit'); await p.waitForTimeout(400); await shot('visit'); } await p.click('[data-act="go"]').catch(() => {}); continue; }
       const go = await p.$('.recap ~ .actions [data-act="go"]');
       if (go) { if (st.round === 8) await shot('recap'); await go.click(); continue; }
       if (st.turn !== 0) { await p.waitForTimeout(60); continue; }
@@ -42,6 +44,11 @@ const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else cons
     if (mode === 'territory') ok(seen.has('paw'), 'territory: placed paws by tapping');
     if (mode === 'furnish') ok(end.rooms.some(n => n), 'furnish: furniture unlocked ' + end.rooms);
     await p.waitForSelector('text=wins!'); await p.click('[data-t="race"]'); await p.click('[data-t="stats"]'); await p.waitForTimeout(300); await shot('stats');
+    await p.click('[data-act="again"]'); await p.waitForTimeout(900);
+    ok(seen.has('dice'), `${mode}: dice shown before the first turn`);
+    await p.waitForSelector('.r.starts', { timeout: 20000 }); await p.click('[data-act="go"]');
+    const again = await p.evaluate(() => ({ sheet: !!document.querySelector('.dicebox, .trophy, .tablebox'), round: window.__pp.state.round, mode: window.__pp.state.mode }));
+    ok(!again.sheet && again.round === 1 && again.mode === mode, `${mode}: Play again closes the popup and starts a new game`);
     ok(!errs.length, `${mode}: no page errors ${errs.join(' | ')}`);
     await p.close();
   }

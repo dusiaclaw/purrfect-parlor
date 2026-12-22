@@ -1,6 +1,6 @@
 // Simulation tests: run many computer-only games and check rules invariants.
 // Run: node tests/rules.test.mjs
-import { newGame, apply, CARDS, TREATS, ALL_TOKENS, tokensFor, GOLD_COUNT, MODE_IDS, PAWS, points, tokenCount, maxTokens, checkTake, isBlocked, pawTargets, pawsLeft, trios, bonuses } from '../js/rules.js';
+import { newGame, rollForFirst, apply, CARDS, TREATS, ALL_TOKENS, tokensFor, GOLD_COUNT, MODE_IDS, PAWS, points, tokenCount, maxTokens, checkTake, isBlocked, pawTargets, pawsLeft, trios, bonuses } from '../js/rules.js';
 import { chooseAction } from '../js/ai.js';
 
 let fails = 0;
@@ -24,7 +24,7 @@ let totalRounds = 0, games = 0, stuck = 0;
 for (const mode of MODE_IDS) for (let g = 0; g < 150; g++) {
   const n = 2 + (g % 3);
   const seats = Array.from({ length: n }, (_, i) => ({ name: 'P' + i, kind: 'cpu', level: levels[(i + g) % 3] }));
-  let s = newGame(seats, 1000 + g, mode);
+  let s = newGame(seats, 1000 + g, mode, 'roll');
   let steps = 0;
   while (s.phase !== 'over' && steps < 2000) {
     const p = s.players[s.turn];
@@ -43,6 +43,7 @@ for (const mode of MODE_IDS) for (let g = 0; g < 150; g++) {
   }
   ok(s.phase === 'over', `${mode} game ${g} finished (steps ${steps}, round ${s.round})`);
   if (s.phase === 'over') {
+    ok(s.turn === (s.first + n - 1) % n, 'everyone had the same number of turns');
     games++; totalRounds += s.round;
     wins[s.players[s.winner].level]++;
     ok(points(s.players[s.winner]) >= s.goal, 'winner reached the goal');
@@ -56,6 +57,19 @@ ok(checkTake(s0, { fish: 2 }) === '', '2 same ok with 4 in pile');
 ok(checkTake(s0, { fish: 2, yarn: 1 }) !== '', '2+1 refused');
 ok(checkTake(s0, { fish: 1, yarn: 1 }) !== '', '2 different refused when 3 available');
 ok(checkTake(s0, { gold: 1 }) !== '', 'gold refused');
+
+// Dice for the first turn: highest starts, ties roll again, and it is fair
+for (const n of [2, 3, 4]) {
+  const starts = Array(n).fill(0); let ties = 0;
+  for (let i = 0; i < 12000; i++) {
+    const { throws, first } = rollForFirst(n, i * 7919 + 13);
+    const end = throws[throws.length - 1]; starts[first]++; if (throws.length > 1) ties++;
+    ok(end.every((v, k) => k === first || v == null || v < end[first]), 'highest roll starts');
+    ok(throws.flat().every(v => v == null || (v >= 1 && v <= 6)), 'dice show 1 to 6');
+  }
+  ok(starts.every(x => Math.abs(x / 12000 - 1 / n) < 0.02), `fair start for ${n}: ${starts}`);
+  ok(ties > 0, 'ties happen');
+}
 
 // Mode rules
 const throws = (fn, m) => { try { fn(); ok(false, m); } catch (_) {} };

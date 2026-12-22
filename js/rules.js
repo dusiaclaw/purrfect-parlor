@@ -123,7 +123,24 @@ const zero = () => ({ fish: 0, yarn: 0, catnip: 0, milk: 0, mouse: 0, gold: 0 })
 
 // ---------- setup ----------
 /** seats: [{ name, kind: 'human'|'cpu'|'remote', level?, avatar?, peer? }] */
-export function newGame(seats, seed = Date.now(), mode = 'market') {
+/** Everyone rolls a die; the highest starts and ties roll again. Each entry is one throw (null = not rolling). */
+export function rollForFirst(n, seed) {
+  const rand = rng(seed ^ 0x5bd1e995);
+  for (let i = 0; i < 5; i++) rand();
+  const throws = [];
+  let left = Array.from({ length: n }, (_, i) => i);
+  while (left.length > 1) {
+    const row = Array(n).fill(null);
+    for (const i of left) row[i] = 1 + Math.floor(rand() * 6);
+    throws.push(row);
+    const top = Math.max(...left.map(i => row[i]));
+    left = left.filter(i => row[i] === top);
+  }
+  return { throws, first: left[0] };
+}
+
+/** seats as above. first: the seat that starts, or 'roll' to throw dice for it. */
+export function newGame(seats, seed = Date.now(), mode = 'market', first = 0) {
   if (!MODES[mode]) mode = 'market';
   const rand = rng(seed);
   const n = seats.length;
@@ -136,8 +153,10 @@ export function newGame(seats, seed = Date.now(), mode = 'market') {
   for (const t of TREATS) bank[t] = tokensFor(mode, n);
   bank.gold = GOLD_COUNT;
   const patrons = shuffle(Object.keys(PATRONS), rand).slice(0, n + 1);
+  const dice = first === 'roll' ? rollForFirst(n, seed) : null;
+  if (dice) first = dice.first;
   const s = {
-    v: 2, mode, goal: MODES[mode].goal, seed, turn: 0, round: 1, phase: 'play', finalRound: false, winner: null,
+    v: 2, first, dice: dice && dice.throws, mode, goal: MODES[mode].goal, seed, turn: first, round: 1, phase: 'play', finalRound: false, winner: null,
     players: seats.map((s, i) => ({ ...s, idx: i, mode, rooms: [], tokens: zero(), cards: [], reserved: [], patrons: [], stats: newStats() })),
     bank, decks, market, patrons, log: [], lastAction: null, history: [seats.map(() => 0)], started: Date.now(),
     trays: [], paws: [],
@@ -404,10 +423,12 @@ function endTurn(s) {
   const p = current(s);
   if (s.mode === 'cafe') fillTrays(s);
   if (points(p) >= s.goal && !s.finalRound) { s.finalRound = true; s.log.push(`${p.name} reached ${s.goal}: last round!`); }
-  const last = s.turn === s.players.length - 1;
+  // A round ends just before the starting player's next turn, so everyone gets the same number of turns.
+  const next = (s.turn + 1) % s.players.length;
+  const last = next === (s.first || 0);
   if (last && s.finalRound) { finish(s); return s; }
-  s.turn = (s.turn + 1) % s.players.length;
-  if (s.turn === 0) { s.round++; (s.history = s.history || []).push(s.players.map(points)); }
+  s.turn = next;
+  if (last) { s.round++; (s.history = s.history || []).push(s.players.map(points)); }
   // A player with no legal move passes automatically.
   if (!hasMove(s)) { s.log.push(`${current(s).name} had no move and passed`); return endTurn(s); }
   return s;

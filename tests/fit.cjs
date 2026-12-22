@@ -8,6 +8,7 @@ const SIZES = [[360, 640], [375, 667], [390, 844], [412, 915], [360, 740]];
   const out = [];
   for (const [w, h] of SIZES) {
     const p = await b.newPage({ viewport: { width: w, height: h } });
+    await p.addInitScript(() => { window.__ppFirst = 0; });
     p.on('pageerror', e => out.push('ERR ' + e.message));
     await p.goto('http://localhost:8140/?peer=127.0.0.1:9000');
     await p.evaluate(() => localStorage.setItem('pp-settings', JSON.stringify({ sound: false, speed: 'fast', theme: 'cozy', mode: 'market' })));
@@ -56,6 +57,13 @@ const SIZES = [[360, 640], [375, 667], [390, 844], [412, 915], [360, 740]];
     await p.click('text=‹ Leave'); await p.click('text=Join online game'); await check('join');
     await p.click('text=‹ Back'); await p.click('text=Settings'); await check('settings');
     await p.close();
+  }
+  { // Dice screen, four players
+    const p = await b.newPage({ viewport: { width: 360, height: 640 } });
+    await p.goto('http://localhost:8140/'); await p.click('text=Play on this phone'); await p.click('[data-n="4"]'); await p.click('text=Start game');
+    await p.waitForSelector('.r.starts', { timeout: 20000 });
+    const over = await p.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollHeight - s.clientHeight; });
+    out.push(`${over > 1 ? 'OVER' : 'ok  '} 360x640 dice`); await p.close();
   }
   console.log(out.join('\n'));
   await b.close();

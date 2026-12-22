@@ -43,7 +43,11 @@ export function hostRoom({ onCode, onLink, onError, maxGuests = 3 }) {
     peer = new Peer(PREFIX + code, peerOptions());
     peer.on('open', () => onCode && onCode(code));
     peer.on('connection', conn => {
+      let opened = false;
       conn.on('open', () => {
+        // PeerJS sometimes reports 'open' twice; a second link would seat the same guest twice.
+        if (opened) return;
+        opened = true;
         if (!open || count >= maxGuests) { conn.send({ t: 'busy' }); setTimeout(() => conn.close(), 200); return; }
         count++;
         const L = linkFromPeer(conn, null);
@@ -76,7 +80,7 @@ export function joinRoom(code, { onLink, onError }) {
   peer.on('open', () => {
     const conn = peer.connect(PREFIX + normalizeCode(code), { serialization: 'json', reliable: true });
     conn.on('open', () => {
-      if (dead) return;
+      if (dead || done) return;
       done = true; clearTimeout(timer);
       onLink(linkFromPeer(conn, peer));
       try { peer.disconnect(); } catch (_) {} // signalling no longer needed

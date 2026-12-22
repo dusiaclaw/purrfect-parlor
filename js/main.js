@@ -8,7 +8,7 @@ import { play, setSound, unlock } from './sound.js';
 import { recordGame, loadHof, resetHof, scoreRaceSVG, wireScoreRace, legendHTML, statsTableHTML, highlights, hofRecordsHTML, hofTotalsHTML, recentSVG, wireRecent, recentListHTML } from './stats.js';
 import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
 
-const VERSION = '1.3.4';
+const VERSION = '1.3.5';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -42,6 +42,7 @@ let pick = {};           // token selection
 let prevMarket = new Set();
 let cpuTimer = 0;
 let recaps = {};          // seat -> moves by others since that seat's last turn
+let rolling = false;      // dice for the first turn are on screen: don't give the result away
 let net = null;          // host: { room, links: Map(seat->link), pending:[], seats } guest: { link, seats }
 
 function toast(msg, ms = 2200) {
@@ -143,7 +144,7 @@ function rulesScreen(m) {
     <div class="rulehead"><button class="linkbtn back" data-go="back">\u2039 Back</button><h2>How to play</h2></div>
     ${modeSeg(m)}
     <div class="panel rules">
-      ${sec('Goal', `<p>The first player to reach <b>${MODES[m].goal} points</b> triggers the last round. Then the highest score wins (fewest cards breaks ties).</p>`, true)}
+      ${sec('Goal', `<p>Everyone rolls a die and the highest starts. The first player to reach <b>${MODES[m].goal} points</b> triggers the last round. Then the highest score wins (fewest cards breaks ties).</p>`, true)}
       ${sec('Your turn', `<p>Do one of these:</p><ul>
         <li><b>Take treats:</b> ${take}</li>
         <li><b>Reserve a card:</b> keep it (up to ${MAX_RESERVED}) and get a golden star ${chip('gold')}, which is wild. You can reserve the top of a deck unseen.</li>
@@ -179,7 +180,7 @@ function localSetup() {
         : s.kind === 'human' ? { name: 'Player ' + (++h), kind: 'human', avatar: seatAvatar(i) }
         : { name: CPU_NAMES[(i - 1) % CPU_NAMES.length], kind: 'cpu', level: s.level, avatar: seatAvatar(i) });
       mode = 'local'; mySeat = 0;
-      S = newGame(seats, (Math.random() * 2 ** 31) | 0, gameMode());
+      S = newGame(seats, (Math.random() * 2 ** 31) | 0, gameMode(), firstSeat());
       startGameView();
     },
   });
@@ -334,7 +335,7 @@ function hostStart() {
   const used = new Set(seats.map(s => s.avatar).filter(Boolean));
   for (const s of seats) if (!s.avatar) { s.avatar = AVATARS.find(a => !used.has(a)) || AVATARS[0]; used.add(s.avatar); }
   if (net.room && net.room.stopListening) net.room.stopListening();
-  S = newGame(seats, (Math.random() * 2 ** 31) | 0, gameMode());
+  S = newGame(seats, (Math.random() * 2 ** 31) | 0, gameMode(), firstSeat());
   broadcastState();
   startGameView();
 }
@@ -417,31 +418,114 @@ function guestLobby() {
 function viewSeat() {
   if (mode !== 'local') return mySeat;
   const p = current(S);
-  if (p.kind === 'human') mySeat = p.idx;
+  if (p.kind === 'human' && !rolling) mySeat = p.idx;
   return mySeat;
 }
 function myTurn() {
-  if (!S || S.phase === 'over') return false;
+  if (!S || S.phase === 'over' || rolling) return false;
   const p = current(S);
   if (mode === 'local') return p.kind === 'human';
   return S.turn === mySeat;
 }
 
+// Tests can fix the starting seat with window.__ppFirst.
+const firstSeat = () => window.__ppFirst ?? 'roll';
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const dieSVG = v => `<svg viewBox="0 0 40 40" aria-hidden="true"><rect x="1.5" y="1.5" width="37" height="37" rx="9" fill="#fff" stroke="#3B2F4A" stroke-width="2"/>${PIPS[v].map(i => `<circle cx="${10 + (i % 3) * 10}" cy="${10 + Math.floor(i / 3) * 10}" r="3.6" fill="#3B2F4A"/>`).join('')}</svg>`;
+
+/** Show the dice throws that decided who starts, then call done(). */
+function showDice(done) {
+  const game = S.seed;
+  const { dice, first } = S;
+  const mine = mode === 'local' ? S.players.filter(p => p.kind === 'human').length === 1 && S.players[first].kind === 'human' : first === mySeat;
+  let ended = false, timer = 0;
+  const sheet = modal(`<h2 aria-live="polite">Who starts?</h2><p class="note">Everyone rolls. The highest goes first.</p>
+    <div class="ranking dicebox">${S.players.map((p, i) => `<div class="r" data-seat="${i}"><img src="${icon(p.avatar)}" alt=""><b>${esc(p.name)}</b><span class="dice"></span></div>`).join('')}</div>
+    <div class="actions"><button class="btn primary" data-act="go">Skip</button></div>`, () => finish(), { dismiss: false });
+  sheet.dataset.locked = '1';
+  const here = () => S && S.seed === game && sheet.isConnected;
+  function finish() {
+    if (ended) return;
+    ended = true; clearTimeout(timer);
+    if (!S || S.seed === game) rolling = false;
+    if (here()) closeModal();
+    if (S && S.seed === game) done();
+  }
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const throwRow = k => {
+    const rolling = dice[k].map((v, i) => {
+      if (v == null) return null;
+      const el = document.createElement('span');
+      el.className = 'die' + (calm ? '' : ' roll'); el.innerHTML = dieSVG(1 + (i + k) % 6);
+      sheet.querySelector(`[data-seat="${i}"] .dice`).append(el);
+      return { el, v };
+    }).filter(Boolean);
+    let ticks = calm ? 0 : 10;
+    const step = () => {
+      if (!here()) { finish(); return; }
+      if (ticks-- > 0) { rolling.forEach(d => { d.el.innerHTML = dieSVG(1 + Math.floor(Math.random() * 6)); }); timer = setTimeout(step, 90); return; }
+      rolling.forEach(d => { d.el.classList.remove('roll'); d.el.innerHTML = dieSVG(d.v); d.el.setAttribute('role', 'img'); d.el.setAttribute('aria-label', 'rolled ' + d.v); });
+      play('take');
+      if (k + 1 < dice.length) { sheet.querySelector('h2').textContent = 'A tie! Roll again'; timer = setTimeout(() => throwRow(k + 1), 900); return; }
+      sheet.querySelector('h2').textContent = mine ? 'You start!' : `${S.players[first].name} starts!`;
+      sheet.querySelector(`[data-seat="${first}"]`).classList.add('starts');
+      sheet.querySelector('[data-act="go"]').textContent = 'Let\u2019s play';
+      timer = setTimeout(finish, 3000);
+    };
+    step();
+  };
+  throwRow(0);
+}
+
 function startGameView() {
+  closeModal(); // nothing from the last game stays on top
+  visit = null;
   viewMode(S.mode);
   pick = {};
   recaps = {};
   prevMarket = new Set([1, 2, 3].flatMap(t => S.market[t]));
+  rolling = !!S.dice && !S.moveNo;
   render();
   if (mode === 'local') save('pp-save', S);
-  pump();
-  phaseModals();
+  const begin = () => {
+    // Several people on one phone: hand it to the one who starts.
+    if (mode === 'local' && !S.moveNo && S.players[S.turn].kind === 'human' && S.players.filter(p => p.kind === 'human').length > 1) showRecap(S.turn, true);
+    pump();
+    phaseModals();
+  };
+  if (rolling) showDice(() => { rolling = false; render(); begin(); }); else begin();
+}
+
+// Announce a patron's visit, then carry on. Closes by itself; the game waits for it.
+let visit = null; // the announcement on screen: { turnStart }
+function showVisit(i, id, turnStart, done) {
+  const p = S.players[i], game = S.seed, me = { turnStart };
+  const mine = mode === 'local' ? p.kind === 'human' && S.players.filter(q => q.kind === 'human').length === 1 : i === mySeat;
+  $toast.classList.remove('show');
+  const sheet = modal(`<div class="visit${mine ? ' mine' : ''}" aria-live="polite">
+      <span class="vart"><img src="${icon(id)}" alt=""><b>+${patronPoints(p)}</b></span>
+      <h2>${esc(PATRONS[id].name)} visits ${mine ? 'you!' : esc(p.name)}</h2>
+      <p class="note"><img src="${icon(p.avatar)}" alt=""> ${mine ? 'You now have' : esc(p.name) + ' now has'} ${points(p)} points</p></div>
+    <div class="actions"><button class="btn primary" data-act="go">${mine ? 'Lovely!' : 'OK'}</button></div>`, () => finish(), { dismiss: false });
+  sheet.dataset.locked = '1';
+  visit = me;
+  const timer = setTimeout(() => finish(), mine ? 4500 : 3000);
+  function finish() {
+    clearTimeout(timer);
+    if (visit !== me) return; // a newer state took over
+    visit = null;
+    if (sheet.isConnected) closeModal();
+    if (S && S.seed === game) done();
+  }
 }
 
 function onState(prevState) {
+  rolling = false; // someone has moved
   const a = S.lastAction;
   recordMoves(prevState);
-  const turnStart = myTurn() && (!prevState || prevState.turn !== S.turn) && S.phase === 'play';
+  const waiting = visit; visit = null;
+  if (waiting) closeModal();
+  const turnStart = myTurn() && (!prevState || prevState.turn !== S.turn || (waiting && waiting.turnStart)) && S.phase === 'play';
   const viewer = viewSeat();
   if (a && (!prevState || prevState.log.length !== S.log.length)) {
     if (!turnStart && (a.who !== viewer || mode === 'local' && S.players[a.who].kind === 'cpu')) toast(describeAction(S, a));
@@ -451,8 +535,15 @@ function onState(prevState) {
     if (got.length) toast(got.map(r => `${ROOMS[r].name} unlocked! ${ROOMS[r].text}`).join(' '), 4200);
   }
   render();
-  if (mode === 'local') save('pp-save', S);
-  if (S.phase === 'over') { clearTimeout(cpuTimer); setTimeout(gameOver, 700); if (mode === 'local') save('pp-save', null); return; }
+  if (mode === 'local') save('pp-save', S.phase === 'over' ? null : S);
+  clearTimeout(cpuTimer);
+  const guests = prevState ? S.players.flatMap((p, i) => p.patrons.filter(id => !prevState.players[i].patrons.includes(id)).map(id => [i, id])) : [];
+  if (guests.length) showVisit(...guests[0], turnStart, () => afterState(turnStart));
+  else afterState(turnStart);
+}
+
+function afterState(turnStart) {
+  if (S.phase === 'over') { setTimeout(gameOver, 700); return; }
   if (turnStart) {
     play('turn');
     const seat = S.turn;
@@ -593,13 +684,13 @@ function render() {
   else if (pawing) actions = `<b class="hint">${pawsLeft(S, vs) ? 'Mark a card' : 'Move your oldest paw'}, or push one off</b><button class="btn small" data-a="skippaw">Skip</button>`;
   else if (playing && pick.tray != null) actions = `<button class="btn small" data-a="clear">Clear</button><button class="btn small primary grow" data-a="tray">Take this tray</button>`;
   else if (turn && pickTotal) actions = `<button class="btn small" data-a="clear">Clear</button><button class="btn small primary grow" data-a="take" ${why ? 'disabled' : ''}>${why && pickTotal < 3 && !pickIsPair() ? 'Pick ' + (3 - pickTotal) + ' more' : why ? esc(why) : most > 3 && pickTotal === 3 ? 'Take 3 (or pick 1 more)' : 'Take treats'}</button>`;
-  const status = S.phase === 'over' ? 'Game over' : turn ? 'Your turn' : esc(cur.name) + '\u2019s turn';
+  const status = S.phase === 'over' ? 'Game over' : rolling ? 'Who starts?' : turn ? 'Your turn' : esc(cur.name) + '\u2019s turn';
 
   $app.innerHTML = `<div class="game">
     <header class="topbar"><h1>${MODES[S.mode].name}</h1><span class="round">${S.finalRound ? 'Last round!' : 'Round ' + S.round} \u00b7 <b>${status}</b></span>
       <button class="iconbtn" data-a="menu" aria-label="Game menu"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
     <main class="board">
-      <div class="opps" style="--n:${Math.max(others.length, 1)}">${others.map(p => oppHTML(S, p)).join('')}</div>
+      <div class="opps" style="--n:${Math.max(others.length, 1)}">${others.map(p => oppHTML(rolling ? { ...S, turn: -1 } : S, p)).join('')}</div>
       <div class="patrons" aria-label="Patrons">${S.patrons.map(patronHTML).join('')}</div>
       <div class="market" aria-label="Cards">${[3, 2, 1].map(tierRow).join('')}</div>
       ${S.mode === 'furnish' ? roomsHTML(me) : ''}
@@ -853,9 +944,10 @@ function gameOver(tab) {
     if (a === 'close') closeModal();
     if (a === 'menu') { S = null; menu(); }
     if (a === 'again') {
+      closeModal();
       const seats = S.players.map(p => ({ name: p.name, kind: p.kind, level: p.level, avatar: p.avatar }));
       if (mode === 'host') for (const s of seats) if (s.kind === 'remote' && ![...net.links.keys()].includes(seats.indexOf(s))) { s.kind = 'cpu'; s.level = 'normal'; }
-      S = newGame(seats, (Math.random() * 2 ** 31) | 0, S.mode);
+      S = newGame(seats, (Math.random() * 2 ** 31) | 0, S.mode, firstSeat());
       broadcastState(); startGameView();
     }
   });
@@ -934,4 +1026,4 @@ applySettings();
 window.addEventListener('pointerdown', unlock, { once: true });
 menu();
 // Test hook (used by tests/e2e.cjs).
-window.__pp = { get state() { return S; }, get mode() { return mode; }, get seat() { return mySeat; }, act: a => act(a) };
+window.__pp = { get state() { return S; }, get mode() { return mode; }, get seat() { return mySeat; }, act: a => act(a), load: s => { S = s; mode = 'local'; mySeat = 0; startGameView(); } };

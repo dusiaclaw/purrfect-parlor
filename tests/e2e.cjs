@@ -7,14 +7,14 @@ const BASE = process.env.BASE || 'http://localhost:8140/';
 const PEER = '?peer=127.0.0.1:9000';
 let fails = 0;
 // Tap away the "your turn" summary if it is showing.
-const dismiss = async pg => { const b = await pg.$('.recap ~ .actions [data-act="go"]'); if (b) await b.click(); };
+const dismiss = async pg => { const v = await pg.$('.visit ~ .actions [data-act="go"]'); if (v) await v.click(); const b = await pg.$('.recap ~ .actions [data-act="go"]'); if (b) await b.click(); };
 const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else console.log('ok -', m); };
 
 (async () => {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const errors = [];
-  const watch = p => { p.on('pageerror', e => errors.push(e.message)); };
+  const watch = p => { p.addInitScript(() => { window.__ppFirst = 0; }); p.on('pageerror', e => errors.push(e.message)); };
 
   // ---- local game vs computers
   const p = await ctx.newPage(); watch(p);
