@@ -1,15 +1,14 @@
 // Purrfect Parlor app: screens, game flow, computer turns and online play.
-import { TREATS, ALL_TOKENS, CARDS, PATRONS, TREAT_NAMES, MAX_TOKENS, MAX_RESERVED, WIN_POINTS,
-  newGame, apply, current, points, tokenCount, canAfford, checkTake, eligiblePatrons } from './rules.js';
+import { TREATS, ALL_TOKENS, CARDS, PATRONS, TREAT_NAMES, TRAITS, TRAIT_NAMES, TRIO_POINTS, MAX_TOKENS, MAX_RESERVED, MODES, MODE_IDS, ROOMS, ROOM_IDS, PAWS,
+  newGame, apply, current, points, tokenCount, canAfford, checkTake, eligiblePatrons, patronReq, patronPoints, maxTokens, maxDifferent,
+  hasRoom, isBlocked, pawOn, pawTargets, pawsLeft, trios } from './rules.js';
 import { chooseAction } from './ai.js';
-import { esc, AVATARS, icon, backArt, cardHTML, patronHTML, oppHTML, meHTML, payHTML, describeAction, tokenImg, costChips } from './view.js';
+import { esc, AVATARS, icon, backArt, cardHTML, patronHTML, oppHTML, meHTML, payHTML, describeAction, tokenImg, costChips, reqChips, traitImg, traysHTML, roomsHTML, viewMode } from './view.js';
 import { play, setSound, unlock } from './sound.js';
 import { recordGame, loadHof, resetHof, scoreRaceSVG, wireScoreRace, legendHTML, statsTableHTML, highlights, hofRecordsHTML, hofTotalsHTML, recentSVG, wireRecent, recentListHTML } from './stats.js';
 import { hostRoom, joinRoom, normalizeCode } from './net/peer.js';
-import { createOffer, answerOffer } from './net/manual.js';
-import { drawQR, scanQR, stopScan } from './net/qrcodes.js';
 
-const VERSION = '1.3.2';
+const VERSION = '1.3.4';
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal-root');
 const $toast = document.getElementById('toast');
@@ -18,7 +17,7 @@ const THEME_COLORS = { pastel: '#FFF1F5', cozy: '#6B4226', bold: '#FFD23F' };
 const SPEED = { slow: 1600, normal: 950, fast: 450 };
 
 // ---------- settings ----------
-const defaults = { theme: 'pastel', palette: 'classic', name: '', avatar: 'av-grey', sound: true, speed: 'normal' };
+const defaults = { theme: 'pastel', palette: 'classic', name: '', avatar: 'av-grey', sound: true, speed: 'normal', mode: 'cafe' };
 const PALETTES = [['classic', 'Classic'], ['rose', 'Rose'], ['peach', 'Peach'], ['mint', 'Mint'], ['sky', 'Sky'], ['lavender', 'Lavender']];
 let settings = { ...defaults, ...load('pp-settings', {}) };
 function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (_) { return d; } }
@@ -50,7 +49,7 @@ function toast(msg, ms = 2200) {
   $toast.textContent = msg; $toast.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => $toast.classList.remove('show'), ms);
 }
-function closeModal() { stopScan(); $modal.innerHTML = ''; }
+function closeModal() { $modal.innerHTML = ''; }
 function modal(html, onClick, { dismiss = true, tapAnywhere = false } = {}) {
   $modal.innerHTML = `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
   const scrim = $modal.firstElementChild;
@@ -77,7 +76,7 @@ function screen(html, handlers = {}) {
 function menu() {
   leaveNet();
   const saved = load('pp-save', null);
-  const canContinue = saved && saved.phase !== 'over';
+  const canContinue = saved && saved.v === 2 && saved.phase !== 'over'; // v1 saves used the old card set
   screen(`<main class="screen">
     <div class="hero"><img src="${icon('mascot')}" alt=""><h1>Purrfect Parlor</h1><p>Collect treats, adopt cats, charm visitors.</p></div>
     <div class="menu">
@@ -91,7 +90,7 @@ function menu() {
     <p class="note" style="text-align:center">v${VERSION}</p>
   </main>`, {
     cont: () => { mode = 'local'; S = saved; mySeat = S.players.findIndex(p => p.kind === 'human'); startGameView(); },
-    local: localSetup, host: hostSetup, join: joinScreen, rules: rulesScreen, settings: () => settingsScreen(menu), hof: () => hofScreen('records'),
+    local: localSetup, host: hostSetup, join: joinScreen, rules: () => rulesScreen(), settings: () => settingsScreen(menu), hof: () => hofScreen('records'),
   });
 }
 
@@ -126,24 +125,34 @@ function settingsScreen(back) {
 }
 
 // ----- rules -----
-function rulesScreen() {
+const modeSeg = m => `<div class="modes"><div class="seg" role="group" aria-label="Game mode">${MODE_IDS.map(k => `<button type="button" data-go="mode" data-v="${k}" aria-pressed="${m === k}">${MODES[k].name}</button>`).join('')}</div><p class="note">${MODES[m].blurb}</p></div>`;
+const gameMode = () => (MODES[settings.mode] ? settings.mode : 'cafe');
+
+function rulesScreen(m) {
+  if (!MODES[m]) m = gameMode();
   const chip = t => tokenImg(t).replace('class="tok', 'style="width:26px;height:26px;display:inline-flex;vertical-align:middle" class="tok');
   const sec = (title, body, open) => `<details name="rules" ${open ? 'open' : ''}><summary>${title}</summary>${body}</details>`;
-  screen(`<main class="screen fit">
-    <button class="linkbtn back" data-go="back">‹ Back</button>
-    <h2>How to play</h2>
+  const special = {
+    cafe: () => sec('Personalities', `<p>Every cat is ${TRAITS.map(t => `${traitImg(t)} <b>${TRAIT_NAMES[t]}</b>`).join(', ')}. Each set of all three is worth <b>${TRIO_POINTS} points</b>. Patrons ask for personalities too.</p>`),
+    market: () => '',
+    furnish: () => sec('Furniture', `<p>Own the cards a piece needs and you get it at once, for the whole game. Everyone can have every piece.</p><ul class="rooml">${ROOM_IDS.map(id => `<li><img src="${icon(id)}" alt=""><span><b>${ROOMS[id].name}:</b> ${ROOMS[id].text}</span></li>`).join('')}</ul>`),
+    territory: () => sec('Paw prints', `<p>You have ${PAWS} paws. After you adopt a card, <b>mark</b> one card in the market: only you can adopt or reserve it. Or <b>push</b> a rival\u2019s paw off a card. If all your paws are out, the oldest one moves.</p>`),
+  }[m]();
+  const take = m === 'cafe' ? 'choose one tray and take everything on it. The tray is then refilled.' : '3 different kinds, or 2 of one kind if at least 4 are in that pile.';
+  screen(`<main class="screen fit rulescreen">
+    <div class="rulehead"><button class="linkbtn back" data-go="back">\u2039 Back</button><h2>How to play</h2></div>
+    ${modeSeg(m)}
     <div class="panel rules">
-      ${sec('Goal', `<p>Run the coziest cat caf\u00e9 in town. The first player to reach <b>${WIN_POINTS} points</b> triggers the last round. Then the highest score wins (fewest cards breaks ties).</p>`, true)}
-      ${sec('Treats', `<p>${TREATS.map(chip).join(' ')} Fish, yarn, catnip, milk and toy mice.</p><p>${chip('gold')} Golden stars are wild.</p>`)}
-      ${sec('Your turn', `<ul>
-        <li><b>Take treats:</b> 3 different kinds, or 2 of one kind if at least 4 are in that pile.</li>
-        <li><b>Reserve a card:</b> keep it (up to ${MAX_RESERVED}) and get a golden star. You can reserve the top of a deck unseen.</li>
-        <li><b>Adopt a card:</b> pay its cost (bottom-left).</li></ul>`)}
-      ${sec('Cards', `<p>Each card gives a permanent treat <b>bonus</b> (top-right) that pays part of every future cost. Some cards also give points (top-left).</p>`)}
-      ${sec('Patrons', `<p>When your card bonuses meet a patron\u2019s needs, they visit at the end of your turn for <b>3 points</b>. One patron per turn.</p>`)}
-      ${sec('Limits', `<p>You can hold at most ${MAX_TOKENS} tokens. If you go over, return some.</p>`)}
+      ${sec('Goal', `<p>The first player to reach <b>${MODES[m].goal} points</b> triggers the last round. Then the highest score wins (fewest cards breaks ties).</p>`, true)}
+      ${sec('Your turn', `<p>Do one of these:</p><ul>
+        <li><b>Take treats:</b> ${take}</li>
+        <li><b>Reserve a card:</b> keep it (up to ${MAX_RESERVED}) and get a golden star ${chip('gold')}, which is wild. You can reserve the top of a deck unseen.</li>
+        <li><b>Adopt a card:</b> pay its cost (bottom-left).</li></ul><p>You can hold ${MAX_TOKENS} tokens. If you go over, return some.</p>`)}
+      ${special}
+      ${sec('Cards', `<p>Each card gives a permanent treat <b>bonus</b> (top-right) that pays part of every future cost. Some cards also give points (top-left).</p><p>${TREATS.map(chip).join(' ')} Fish, yarn, catnip, milk and toy mice.</p>`)}
+      ${sec('Patrons', `<p>When your cards meet a patron\u2019s needs, they visit at the end of your turn for <b>3 points</b>. One patron per turn.</p>`)}
     </div>
-  </main>`, { back: menu });
+  </main>`, { back: menu, mode: b => rulesScreen(b.dataset.v) });
 }
 
 // ----- local setup -----
@@ -155,12 +164,14 @@ function localSetup() {
   screen(`<main class="screen">
     <button class="linkbtn back" data-go="back">‹ Back</button>
     <h2>Play on this phone</h2>
+    ${modeSeg(gameMode())}
     <div class="row"><span class="grow">Players</span><div class="seg" role="group" aria-label="Number of players">${[2, 3, 4].map(n => `<button type="button" data-go="n" data-n="${n}" aria-pressed="${localSeats.length === n}">${n}</button>`).join('')}</div></div>
     <div class="panel">${localSeats.map((s, i) => `<div class="seat"><img src="${icon(i === 0 ? settings.avatar : seatAvatar(i))}" alt=""><div class="who"><b>Seat ${i + 1}</b></div>${opts(s, i)}</div>`).join('')}</div>
     <p class="note">Friends on this phone take turns: pass it along when it\u2019s their go.</p>
     <button class="btn primary" data-go="start">Start game</button>
   </main>`, {
     back: menu,
+    mode: b => { settings.mode = b.dataset.v; saveSettings(); localSetup(); },
     n: b => { const n = +b.dataset.n; while (localSeats.length < n) localSeats.push({ kind: 'cpu', level: 'normal' }); localSeats.length = n; localSetup(); },
     start: () => {
       let h = 1;
@@ -168,7 +179,7 @@ function localSetup() {
         : s.kind === 'human' ? { name: 'Player ' + (++h), kind: 'human', avatar: seatAvatar(i) }
         : { name: CPU_NAMES[(i - 1) % CPU_NAMES.length], kind: 'cpu', level: s.level, avatar: seatAvatar(i) });
       mode = 'local'; mySeat = 0;
-      S = newGame(seats, (Math.random() * 2 ** 31) | 0);
+      S = newGame(seats, (Math.random() * 2 ** 31) | 0, gameMode());
       startGameView();
     },
   });
@@ -186,7 +197,6 @@ function leaveNet() {
   try { if (net.links) for (const L of net.links.values()) L.close(); } catch (_) {}
   try { if (net.pending) net.pending.forEach(L => L.close()); } catch (_) {}
   try { if (net.link) net.link.close(); } catch (_) {}
-  try { if (net.offer) net.offer.close(); } catch (_) {}
   net = null;
 }
 
@@ -261,12 +271,11 @@ function hostLinkClosed(L) {
 
 function hostBroadcastLobby() {
   const seats = net.seats.map(s => ({ name: s.name, kind: s.kind, avatar: s.avatar, level: s.level }));
-  for (const L of net.links.values()) L.send({ t: 'lobby', seats });
+  for (const L of net.links.values()) L.send({ t: 'lobby', seats, mode: gameMode() });
 }
 
-function renderLobby(tab) {
+function renderLobby() {
   if (!net || mode !== 'host' || S) return;
-  net.tab = tab || net.tab || 'code';
   const seatRow = (s, i) => {
     const img = s.avatar ? `<img src="${icon(s.avatar)}" alt="">` : `<img src="${icon('mascot')}" alt="" style="opacity:.35">`;
     let who = '', ctl = '';
@@ -283,20 +292,17 @@ function renderLobby(tab) {
   screen(`<main class="screen">
     <button class="linkbtn back" data-go="back">‹ Leave</button>
     <div class="row"><h2 class="grow">Host a game</h2><div class="seg" role="group" aria-label="Number of players">${[2, 3, 4].map(k => `<button type="button" data-go="n" data-n="${k}" aria-pressed="${n === k}">${k}</button>`).join('')}</div></div>
+    ${modeSeg(gameMode())}
     <div class="panel">${net.seats.map(seatRow).join('')}</div>
-    <div class="tabs"><button class="btn small ${net.tab === 'code' ? 'primary' : ''}" data-go="tab" data-t="code">Room code</button><button class="btn small ${net.tab === 'qr' ? 'primary' : ''}" data-go="tab" data-t="qr">No internet (QR)</button></div>
-    ${net.tab === 'code' ? `<div class="panel" style="text-align:center">
+    <div class="panel" style="text-align:center">
         ${net.code ? `<div class="note">Friends tap <b>Join online game</b> and type:</div><div class="code-big" aria-label="Room code ${net.code.split('').join(' ')}">${net.code}</div>` : net.error ? '' : `<p class="note">Getting a room code\u2026</p>`}
         ${net.error ? `<p class="error">${esc(net.error)}</p><button class="btn small" data-go="retry">Try again</button>` : ''}
-      </div>` : `<div class="panel" style="display:flex;flex-direction:column;gap:8px">
-        <p class="note">For phones on the same WiFi with no internet. Add each friend one at a time: they scan your code, then you scan theirs.</p>
-        <button class="btn" data-go="qradd" ${net.seats.some(s => s.kind === 'open') ? '' : 'disabled'}>Add a player by QR</button>
-      </div>`}
+    </div>
     <button class="btn primary" data-go="start" ${ready ? '' : 'disabled'}>${ready ? 'Start game' : 'Waiting for players\u2026'}</button>
   </main>`, {
     back: menu,
     retry: hostSetup,
-    tab: b => renderLobby(b.dataset.t),
+    mode: b => { settings.mode = b.dataset.v; saveSettings(); hostBroadcastLobby(); renderLobby(); },
     n: b => {
       const k = +b.dataset.n;
       while (net.seats.length < k) net.seats.push({ kind: 'open' });
@@ -312,7 +318,6 @@ function renderLobby(tab) {
       if (L) { L.send({ t: 'full', msg: 'The host removed you from the table.' }); net.links.delete(i); setTimeout(() => L.close(), 200); }
       net.seats[i] = { kind: 'open' }; hostBroadcastLobby(); renderLobby();
     },
-    qradd: hostQR,
     start: hostStart,
   });
   $app.querySelectorAll('select[data-seat]').forEach(sel => sel.onchange = () => {
@@ -322,29 +327,6 @@ function renderLobby(tab) {
   });
 }
 
-async function hostQR() {
-  if (net.offer) { try { net.offer.close(); } catch (_) {} }
-  const sheet = modal(`<h2>Add a player by QR</h2><p class="note">1. Your friend taps <b>Join online game</b> \u203a <b>Scan host\u2019s QR</b> and scans this.</p>
-    <div class="qrbox"><canvas id="qr" aria-label="QR code for your friend to scan"></canvas></div>
-    <p class="note">2. Then tap below and scan the code on their phone.</p>
-    <div id="scan"></div><p class="error" id="qerr"></p>
-    <div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="scan">Scan their reply</button></div>`, async act => {
-    if (act === 'close') { closeModal(); return; }
-    if (act === 'scan') {
-      const box = sheet.querySelector('#scan'); box.className = 'scanbox';
-      try { const text = await scanQR(box); box.className = ''; await net.offer.accept(text); sheet.querySelector('#qerr').textContent = 'Connecting\u2026'; }
-      catch (e) { box.className = ''; sheet.querySelector('#qerr').textContent = e.message; }
-    }
-  });
-  try {
-    net.offer = await createOffer({
-      onLink: L => { closeModal(); hostAcceptLink(L); },
-      onError: msg => { const e = document.getElementById('qerr'); if (e) e.textContent = msg; },
-    });
-    drawQR(sheet.querySelector('#qr'), net.offer.text);
-  } catch (e) { sheet.querySelector('#qerr').textContent = 'Could not make a QR code: ' + e.message; }
-}
-
 function hostStart() {
   const seats = net.seats.map((s, i) => s.kind === 'cpu'
     ? { name: CPU_NAMES[(i - 1) % CPU_NAMES.length], kind: 'cpu', level: s.level, avatar: null }
@@ -352,7 +334,7 @@ function hostStart() {
   const used = new Set(seats.map(s => s.avatar).filter(Boolean));
   for (const s of seats) if (!s.avatar) { s.avatar = AVATARS.find(a => !used.has(a)) || AVATARS[0]; used.add(s.avatar); }
   if (net.room && net.room.stopListening) net.room.stopListening();
-  S = newGame(seats, (Math.random() * 2 ** 31) | 0);
+  S = newGame(seats, (Math.random() * 2 ** 31) | 0, gameMode());
   broadcastState();
   startGameView();
 }
@@ -364,6 +346,7 @@ function broadcastState() {
 
 // ---------- online: guest ----------
 function joinScreen(err = '') {
+  if (typeof err !== 'string') err = ''; // a menu tap passes the button
   leaveNet();
   mode = 'guest';
   screen(`<main class="screen">
@@ -374,10 +357,6 @@ function joinScreen(err = '') {
       <button class="btn primary" data-go="join">Join</button>
       ${err ? `<p class="error">${esc(err)}</p>` : ''}
     </div>
-    <div class="panel" style="display:flex;flex-direction:column;gap:8px">
-      <p class="note">No internet? If you\u2019re on the same WiFi as the host, scan the QR code on their phone.</p>
-      <button class="btn" data-go="scan">Scan host\u2019s QR</button>
-    </div>
   </main>`, {
     back: menu,
     join: () => {
@@ -387,7 +366,6 @@ function joinScreen(err = '') {
       net = { link: null, seats: null };
       net.join = joinRoom(code, { onLink: guestLinked, onError: msg => joinScreen(msg) });
     },
-    scan: guestScan,
   });
   const input = $app.querySelector('#code');
   input.addEventListener('keydown', e => { if (e.key === 'Enter') $app.querySelector('[data-go=join]').click(); });
@@ -396,23 +374,6 @@ function joinScreen(err = '') {
 function waiting(text) {
   screen(`<main class="screen"><button class="linkbtn back" data-go="back">‹ Cancel</button>
     <div class="hero"><img src="${icon('mascot')}" alt=""><h2>${esc(text)}</h2></div></main>`, { back: () => joinScreen() });
-}
-
-function guestScan() {
-  const sheet = modal(`<h2>Scan host\u2019s QR</h2><div id="scan" class="scanbox"></div><p class="error" id="qerr"></p>
-    <div class="actions"><button class="btn" data-act="close">Cancel</button></div>`, act => { if (act === 'close') closeModal(); });
-  (async () => {
-    try {
-      const text = await scanQR(sheet.querySelector('#scan'));
-      net = { link: null, seats: null };
-      const ans = await answerOffer(text, { onLink: L => { closeModal(); guestLinked(L); }, onError: msg => { const e = document.getElementById('qerr'); if (e) e.textContent = msg; } });
-      net.offer = ans;
-      sheet.innerHTML = `<h2>Show this to the host</h2><p class="note">The host taps <b>Scan their reply</b> and scans this code.</p>
-        <div class="qrbox"><canvas id="qr" aria-label="Reply QR code for the host"></canvas></div><p class="error" id="qerr"></p>
-        <div class="actions"><button class="btn" data-act="close">Cancel</button></div>`;
-      drawQR(sheet.querySelector('#qr'), ans.text);
-    } catch (e) { const el = sheet.querySelector('#qerr'); if (el) el.textContent = e.message; }
-  })();
 }
 
 function guestLinked(L) {
@@ -432,7 +393,7 @@ function guestLinked(L) {
 
 function guestMessage(m) {
   if (m.t === 'welcome') { mySeat = m.seat; }
-  else if (m.t === 'lobby') { net.seats = m.seats; guestLobby(); }
+  else if (m.t === 'lobby') { net.seats = m.seats; net.mode = m.mode; guestLobby(); }
   else if (m.t === 'full') { const msg = m.msg; net.link.onclose = null; leaveNet(); joinScreen(msg); }
   else if (m.t === 'state') {
     const prev = S;
@@ -447,6 +408,7 @@ function guestLobby() {
   if (S) return;
   screen(`<main class="screen"><button class="linkbtn back" data-go="back">‹ Leave</button>
     <h2>At the table</h2>
+    ${MODES[net.mode] ? `<p><b>${MODES[net.mode].name}:</b> ${MODES[net.mode].blurb}</p>` : ''}
     <div class="panel">${net.seats.map((s, i) => `<div class="seat"><img src="${icon(s.avatar || 'mascot')}" alt="" ${s.avatar ? '' : 'style="opacity:.35"'}><div class="who"><b>${esc(s.kind === 'open' ? 'Waiting for a player\u2026' : s.kind === 'cpu' ? CPU_NAMES[(i - 1) % CPU_NAMES.length] : s.name)}</b><small>${i === mySeat ? 'You' : i === 0 ? 'Host' : s.kind === 'cpu' ? 'Computer' : s.kind === 'open' ? '' : 'Online'}</small></div></div>`).join('')}</div>
     <p class="note" style="text-align:center">The host will start the game.</p></main>`, { back: menu });
 }
@@ -466,6 +428,7 @@ function myTurn() {
 }
 
 function startGameView() {
+  viewMode(S.mode);
   pick = {};
   recaps = {};
   prevMarket = new Set([1, 2, 3].flatMap(t => S.market[t]));
@@ -482,12 +445,14 @@ function onState(prevState) {
   const viewer = viewSeat();
   if (a && (!prevState || prevState.log.length !== S.log.length)) {
     if (!turnStart && (a.who !== viewer || mode === 'local' && S.players[a.who].kind === 'cpu')) toast(describeAction(S, a));
-    play(a.type === 'buy' ? 'buy' : a.type === 'reserve' ? 'reserve' : 'take');
+    play(a.type === 'buy' ? 'buy' : a.type === 'reserve' || a.type === 'paw' ? 'reserve' : 'take');
     if (prevState && S.players.some((p, i) => p.patrons.length > prevState.players[i].patrons.length)) setTimeout(() => play('patron'), 350);
+    const got = prevState && a.who === viewer ? S.players[viewer].rooms.filter(r => !prevState.players[viewer].rooms.includes(r)) : [];
+    if (got.length) toast(got.map(r => `${ROOMS[r].name} unlocked! ${ROOMS[r].text}`).join(' '), 4200);
   }
   render();
   if (mode === 'local') save('pp-save', S);
-  if (S.phase === 'over') { clearTimeout(cpuTimer); setTimeout(gameOver, 700); if (mode === 'local') localStorage.removeItem('pp-save'); return; }
+  if (S.phase === 'over') { clearTimeout(cpuTimer); setTimeout(gameOver, 700); if (mode === 'local') save('pp-save', null); return; }
   if (turnStart) {
     play('turn');
     const seat = S.turn;
@@ -501,7 +466,11 @@ function onState(prevState) {
 // Remember each move for the other players' "since your last turn" summary.
 function recordMoves(prev) {
   if (!prev || !S) return;
-  if ((S.moveNo || 0) !== (prev.moveNo || 0) && S.lastAction) {
+  if ((S.moveNo || 0) !== (prev.moveNo || 0) && S.lastAction && S.lastAction.type === 'paw') {
+    // A paw print belongs to the adoption just before it.
+    const { who, push } = S.lastAction;
+    for (const k in recaps) { const e = [...recaps[k]].reverse().find(x => x.who === who); if (e) e.paw = push == null ? 'marked a card' : `pushed ${S.players[push].name}\u2019s paw off a card`; }
+  } else if ((S.moveNo || 0) !== (prev.moveNo || 0) && S.lastAction) {
     const e = { ...S.lastAction, patrons: [] };
     recaps[e.who] = [];
     S.players.forEach(p => { if (p.idx !== e.who) (recaps[p.idx] = recaps[p.idx] || []).push({ ...e, patrons: [] }); });
@@ -525,7 +494,7 @@ function recapRow(e) {
   let text = '', vis = '';
   if (e.type === 'take') {
     const ts = TREATS.filter(t => e.pick[t]);
-    text = 'took ' + ts.map(t => e.pick[t] + ' ' + TREAT_NAMES[t].toLowerCase()).join(', ');
+    text = (e.tray ? 'took a tray: ' : 'took ') + ts.map(t => e.pick[t] + ' ' + TREAT_NAMES[t].toLowerCase()).join(', ');
     vis = ts.map(t => `<span class="rtok">${tokenImg(t)}${e.pick[t] > 1 ? `<b>${e.pick[t]}</b>` : ''}</span>`).join('');
   } else if (e.type === 'buy') {
     const c = CARDS[e.id];
@@ -535,8 +504,9 @@ function recapRow(e) {
     if (e.blind) { text = `reserved a face-down tier ${CARDS[e.id].tier} card`; vis = `<div class="card" style="background:url(${backArt(CARDS[e.id].tier)}) center/cover" aria-hidden="true"></div>`; }
     else { text = 'reserved a card'; vis = cardHTML(e.id, { tag: 'div' }); }
   }
-  const pat = (e.patrons || []).map(id => `<span class="rpat"><img src="${icon(id)}" alt="">+3</span>`).join('');
-  if (e.patrons && e.patrons.length) text += (text ? ', and ' : '') + e.patrons.map(id => esc(PATRONS[id].name)).join(' and ') + ' visited (+3)';
+  const pat = (e.patrons || []).map(id => `<span class="rpat"><img src="${icon(id)}" alt="">+${patronPoints(p)}</span>`).join('');
+  if (e.paw) text += ' and ' + esc(e.paw);
+  if (e.patrons && e.patrons.length) text += (text ? ', and ' : '') + e.patrons.map(id => esc(PATRONS[id].name)).join(' and ') + ` visited (+${patronPoints(p)})`;
   return `<div class="rc"><img class="av" src="${icon(p.avatar)}" alt=""><div class="rt"><b>${esc(p.name)}</b><span>${text}</span></div><div class="rv">${vis}${pat}</div></div>`;
 }
 
@@ -605,32 +575,40 @@ function render() {
   const me = S.players[vs];
   const turn = myTurn();
   const cur = current(S);
+  const playing = turn && S.phase === 'play';
+  const pawing = turn && S.phase === 'paw';
+  const targets = pawing ? pawTargets(S) : [];
   const others = S.players.filter(p => p.idx !== vs);
   const marketNow = [1, 2, 3].flatMap(t => S.market[t]);
   const tierRow = t => `<div class="tier">
       <button type="button" class="deck" data-deck="${t}" style="background-image:url(${backArt(t)})" aria-label="Tier ${t} deck, ${S.decks[t].length} cards. Reserve the top card." ${S.decks[t].length ? '' : 'disabled'}><span>${S.decks[t].length}</span></button>
-      ${S.market[t].map(id => cardHTML(id, { affordable: turn && id && canAfford(me, CARDS[id]), isNew: id && !prevMarket.has(id) })).join('')}
+      ${S.market[t].map(id => cardHTML(id, { affordable: playing && id && canAfford(me, CARDS[id]) && !isBlocked(S, vs, id), isNew: id && !prevMarket.has(id),
+        paw: id ? pawOn(S, id) : -1, blocked: !!id && isBlocked(S, vs, id), target: targets.includes(id) })).join('')}
     </div>`;
   const pickTotal = TREATS.reduce((a, t) => a + (pick[t] || 0), 0);
   const why = pickTotal ? checkTake(S, pick) : '';
+  const most = maxDifferent(me);
   let actions = '';
   if (S.phase === 'over') actions = `<button class="btn small primary grow" data-a="over">See results</button>`;
-  else if (turn && pickTotal) actions = `<button class="btn small" data-a="clear">Clear</button><button class="btn small primary grow" data-a="take" ${why ? 'disabled' : ''}>${why && pickTotal < 3 && !pickIsPair() ? 'Pick ' + (3 - pickTotal) + ' more' : why ? esc(why) : 'Take treats'}</button>`;
+  else if (pawing) actions = `<b class="hint">${pawsLeft(S, vs) ? 'Mark a card' : 'Move your oldest paw'}, or push one off</b><button class="btn small" data-a="skippaw">Skip</button>`;
+  else if (playing && pick.tray != null) actions = `<button class="btn small" data-a="clear">Clear</button><button class="btn small primary grow" data-a="tray">Take this tray</button>`;
+  else if (turn && pickTotal) actions = `<button class="btn small" data-a="clear">Clear</button><button class="btn small primary grow" data-a="take" ${why ? 'disabled' : ''}>${why && pickTotal < 3 && !pickIsPair() ? 'Pick ' + (3 - pickTotal) + ' more' : why ? esc(why) : most > 3 && pickTotal === 3 ? 'Take 3 (or pick 1 more)' : 'Take treats'}</button>`;
   const status = S.phase === 'over' ? 'Game over' : turn ? 'Your turn' : esc(cur.name) + '\u2019s turn';
 
   $app.innerHTML = `<div class="game">
-    <header class="topbar"><h1>Purrfect Parlor</h1><span class="round">${S.finalRound ? 'Last round!' : 'Round ' + S.round} \u00b7 <b>${status}</b></span>
+    <header class="topbar"><h1>${MODES[S.mode].name}</h1><span class="round">${S.finalRound ? 'Last round!' : 'Round ' + S.round} \u00b7 <b>${status}</b></span>
       <button class="iconbtn" data-a="menu" aria-label="Game menu"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
     <main class="board">
       <div class="opps" style="--n:${Math.max(others.length, 1)}">${others.map(p => oppHTML(S, p)).join('')}</div>
       <div class="patrons" aria-label="Patrons">${S.patrons.map(patronHTML).join('')}</div>
       <div class="market" aria-label="Cards">${[3, 2, 1].map(tierRow).join('')}</div>
-      <div class="bank" aria-label="Treats">${ALL_TOKENS.map(t => {
+      ${S.mode === 'furnish' ? roomsHTML(me) : ''}
+      ${S.mode === 'cafe' ? traysHTML(S, { sel: pick.tray ?? -1, enabled: playing }) : `<div class="bank" aria-label="Treats">${ALL_TOKENS.map(t => {
         const left = S.bank[t] - (pick[t] || 0);
         const can = turn && S.phase === 'play' && t !== 'gold' && canAdd(t);
         return `<button type="button" class="coin t-${t}${pick[t] ? ' sel' : ''}" data-coin="${t}" ${t === 'gold' ? 'aria-disabled="true"' : can || pick[t] ? '' : 'disabled'} aria-label="${TREAT_NAMES[t]}: ${S.bank[t]} left${pick[t] ? ', ' + pick[t] + ' picked' : ''}">
           <img src="${icon(t)}" alt=""><span class="n">${left}</span>${pick[t] ? `<span class="picked">${pick[t]}</span>` : ''}</button>`;
-      }).join('')}</div>
+      }).join('')}</div>`}
       ${meHTML(S, me, turn, { actions })}
     </main>
   </div>`;
@@ -673,7 +651,7 @@ function canAdd(t) {
   const total = ts.reduce((a, x) => a + next[x], 0);
   if (ts.length === 1 && next[t] === 2) return S.bank[t] >= 4;
   if (ts.some(x => next[x] > 1)) return false;
-  return total <= 3;
+  return total <= maxDifferent(current(S));
 }
 
 function onBoardClick(e) {
@@ -682,7 +660,7 @@ function onBoardClick(e) {
   if (el.dataset.coin) {
     const t = el.dataset.coin;
     if (t === 'gold') { toast('Golden stars come from reserving a card.'); return; }
-    if (!myTurn()) return;
+    if (!myTurn() || S.phase !== 'play') return;
     play('tap');
     // Tapping a picked treat again makes a pair when allowed. If only this treat is
     // picked and the pile is too small for a pair, explain instead of silently undoing.
@@ -690,10 +668,13 @@ function onBoardClick(e) {
     if (canAdd(t)) pick[t] = (pick[t] || 0) + 1;
     else if (only && S.bank[t] < 4) { play('error'); toast(`2 of the same needs 4 in the pile. Only ${S.bank[t]} ${TREAT_NAMES[t].toLowerCase()} left.`, 3200); return; }
     else if (pick[t]) { pick[t]--; if (!pick[t]) delete pick[t]; }
-    else { play('error'); toast(TREATS.some(x => pick[x] > 1) ? 'You\u2019re taking 2 of one kind: that\u2019s your whole pick.' : 'Take 3 different, or 2 of one kind.', 2600); return; }
+    else { play('error'); toast(TREATS.some(x => pick[x] > 1) ? 'You\u2019re taking 2 of one kind: that\u2019s your whole pick.' : `Take ${maxDifferent(current(S))} different, or 2 of one kind.`, 2600); return; }
     render();
     return;
   }
+  if (el.dataset.tray) { play('tap'); const i = +el.dataset.tray; pick = pick.tray === i ? {} : { tray: i }; render(); return; }
+  if (el.dataset.room) { play('tap'); roomSheet(el.dataset.room); return; }
+  if (el.dataset.card && myTurn() && S.phase === 'paw' && pawTargets(S).includes(el.dataset.card)) { act({ type: 'paw', id: el.dataset.card }); return; }
   if (el.dataset.card) { play('tap'); cardSheet(el.dataset.card); return; }
   if (el.dataset.deck) { play('tap'); deckSheet(+el.dataset.deck); return; }
   if (el.dataset.patron) { play('tap'); patronSheet(el.dataset.patron); return; }
@@ -701,6 +682,8 @@ function onBoardClick(e) {
   const a = el.dataset.a;
   if (a === 'clear') { pick = {}; render(); }
   else if (a === 'take') act({ type: 'take', pick: { ...pick } });
+  else if (a === 'tray') act({ type: 'tray', i: pick.tray });
+  else if (a === 'skippaw') act({ type: 'paw', skip: true });
   else if (a === 'menu') gameMenu();
   else if (a === 'over') gameOver();
 }
@@ -712,17 +695,21 @@ function cardSheet(id) {
   const inMarket = [1, 2, 3].some(t => S.market[t].includes(id));
   const mine = me.reserved.includes(id);
   const { ok, html } = payHTML(me, c);
-  modal(`<div class="bigcard">${cardHTML(id, { tag: 'div' })}
+  const paw = inMarket ? pawOn(S, id) : -1;
+  const blocked = inMarket && isBlocked(S, viewSeat(), id);
+  modal(`<div class="bigcard">${cardHTML(id, { tag: 'div', paw })}
       <div class="facts">
         <div><b>${c.points ? c.points + ' point' + (c.points > 1 ? 's' : '') : 'No points'}</b></div>
         <div class="row">Bonus: ${tokenImg(c.bonus).replace('class="tok', 'style="width:28px;height:28px" class="tok')} ${TREAT_NAMES[c.bonus]}</div>
+        ${S.mode === 'cafe' ? `<div class="row">${traitImg(c.trait)} ${TRAIT_NAMES[c.trait]}</div>` : ''}
+        ${paw >= 0 ? `<div>${blocked ? `Marked by <b>${esc(S.players[paw].name)}</b>. Only they can take it.` : 'Marked by you.'}</div>` : ''}
         <div>Cost:</div><div class="paylist">${costChips(c.cost, 'cost big')}</div>
         ${turn ? `<div>You pay:</div><div class="paylist">${ok ? html : '<span>Not enough treats yet.</span>'}</div>` : ''}
       </div></div>
     <div class="actions">
       <button class="btn" data-act="close">Close</button>
-      ${turn && inMarket ? `<button class="btn" data-act="reserve" ${me.reserved.length >= MAX_RESERVED ? 'disabled' : ''}>Reserve</button>` : ''}
-      ${turn && (inMarket || mine) ? `<button class="btn primary" data-act="buy" ${ok ? '' : 'disabled'}>Adopt</button>` : ''}
+      ${turn && inMarket ? `<button class="btn" data-act="reserve" ${me.reserved.length >= MAX_RESERVED || blocked ? 'disabled' : ''}>Reserve</button>` : ''}
+      ${turn && (inMarket || mine) ? `<button class="btn primary" data-act="buy" ${ok && !blocked ? '' : 'disabled'}>Adopt</button>` : ''}
     </div>
     ${turn && inMarket && me.reserved.length >= MAX_RESERVED ? '<p class="note">You already hold 3 reserved cards.</p>' : ''}`, a => {
     if (a === 'close') closeModal();
@@ -734,7 +721,7 @@ function cardSheet(id) {
 function deckSheet(t) {
   const me = S.players[viewSeat()];
   const turn = myTurn() && S.phase === 'play';
-  modal(`<h2>Tier ${t} deck</h2><p>${S.decks[t].length} cards left.${turn ? ' Reserve the top card without seeing it, and take a golden star.' : ''}</p>
+  modal(`<h2>Tier ${t} deck</h2><p>${S.decks[t].length} cards left.${turn ? ` Reserve the top card without seeing it, and take ${hasRoom(me, 'box') ? '2 golden stars' : 'a golden star'}.` : ''}</p>
     <div class="actions"><button class="btn" data-act="close">Close</button>
     ${turn ? `<button class="btn primary" data-act="reserve" ${me.reserved.length >= MAX_RESERVED || !S.decks[t].length ? 'disabled' : ''}>Reserve top card</button>` : ''}</div>`, a => {
     closeModal(); if (a === 'reserve') act({ type: 'reserve', tier: t });
@@ -743,8 +730,18 @@ function deckSheet(t) {
 
 function patronSheet(id) {
   const p = PATRONS[id];
+  const req = patronReq(S.mode, id);
   modal(`<div class="row" style="gap:14px"><img src="${icon(id)}" alt="" style="width:110px">
-    <div><h2>${esc(p.name)}</h2><p>Visits the first parlor that owns these card bonuses, worth <b>3 points</b>:</p><div class="paylist">${costChips(p.req, 'cost big')}</div></div></div>
+    <div><h2>${esc(p.name)}</h2><p>Visits the first parlor that owns these cards, worth <b>3 points</b>:</p><div class="paylist">${reqChips(req, 'cost big')}</div></div></div>
+    <div class="actions"><button class="btn" data-act="close">Close</button></div>`, () => closeModal());
+}
+
+function roomSheet(id) {
+  const r = ROOMS[id];
+  const have = S.players.filter(p => hasRoom(p, id)).map(p => esc(p.name));
+  modal(`<div class="row" style="gap:14px"><img src="${icon(id)}" alt="" style="width:96px">
+    <div><h2>${r.name}</h2><p><b>${r.text}</b></p><p>You get it when you own these cards:</p><div class="paylist">${costChips(r.req, 'cost big')}</div></div></div>
+    <p class="note">${have.length ? 'Owned by ' + have.join(', ') + '.' : 'Nobody has it yet. Everyone can own it.'}</p>
     <div class="actions"><button class="btn" data-act="close">Close</button></div>`, () => closeModal());
 }
 
@@ -754,16 +751,18 @@ function oppSheet(i) {
     ${meHTML(S, p, false, { interactive: false })}
     ${p.reserved.length ? '' : '<p class="note">No reserved cards.</p>'}
     ${p.patrons.length ? `<p>Patrons: ${p.patrons.map(id => esc(PATRONS[id].name)).join(', ')}</p>` : ''}
+    ${S.mode === 'cafe' ? `<p>Personality sets: ${trios(p)} (+${trios(p) * TRIO_POINTS} points)</p>` : ''}
+    ${S.mode === 'furnish' ? `<p>Furniture: ${p.rooms.map(id => ROOMS[id].name).join(', ') || 'none yet'}</p>` : ''}
     <div class="actions"><button class="btn" data-act="close">Close</button></div>`, () => closeModal());
 }
 
 function discardModal() {
   const me = current(S);
-  const need = tokenCount(me) - MAX_TOKENS;
+  const need = tokenCount(me) - maxTokens(me);
   const give = {};
   const draw = () => {
     const n = ALL_TOKENS.reduce((a, t) => a + (give[t] || 0), 0);
-    sheet.innerHTML = `<h2>Too many treats</h2><p>You can hold ${MAX_TOKENS}. Tap to return <b>${need}</b> (${n} chosen).</p>
+    sheet.innerHTML = `<h2>Too many treats</h2><p>You can hold ${maxTokens(me)}. Tap to return <b>${need}</b> (${n} chosen).</p>
       <div class="bank">${ALL_TOKENS.map(t => `<button type="button" class="coin t-${t}" data-act="give" data-t="${t}" ${me.tokens[t] - (give[t] || 0) > 0 ? '' : 'disabled'} aria-label="Return one ${TREAT_NAMES[t]}">
         <img src="${icon(t)}" alt=""><span class="n">${me.tokens[t] - (give[t] || 0)}</span>${give[t] ? `<span class="picked">-${give[t]}</span>` : ''}</button>`).join('')}</div>
       <div class="actions"><button class="btn" data-act="reset">Reset</button><button class="btn primary" data-act="ok" ${n === need ? '' : 'disabled'}>Return</button></div>`;
@@ -787,7 +786,7 @@ function patronChoice() {
 }
 
 function gameMenu() {
-  modal(`<h2>Menu</h2>
+  modal(`<h2>Menu</h2><p class="note">${MODES[S.mode].name} \u00b7 first to ${S.goal} points</p>
     <div class="menu">
       <button class="btn" data-act="rules">How to play</button>
       <button class="btn" data-act="style">Style: ${({ pastel: 'Cute pastel', cozy: 'Cozy caf\u00e9', bold: 'Bold' })[settings.theme]} (tap to change)</button>
@@ -812,12 +811,19 @@ function gameMenu() {
 }
 
 function rulesSheet() {
+  const m = S.mode;
+  const extra = {
+    cafe: `<p>${TRAITS.map(traitImg).join(' ')} Each set of all three personalities is worth ${TRIO_POINTS} points.</p>`,
+    market: '',
+    furnish: '<p>Furniture unlocks by itself when you own the cards it needs. Tap a piece to see its power.</p>',
+    territory: '<p>After you adopt a card, mark a market card with a paw so only you can take it, or push a rival\u2019s paw off.</p>',
+  }[m];
   modal(`<h2>Quick rules</h2><div class="rules">
     <p><b>On your turn, do one:</b></p><ul>
-    <li>Take 3 different treats, or 2 of one kind (needs 4 in the pile).</li>
+    <li>${m === 'cafe' ? 'Take one whole tray of treats.' : 'Take 3 different treats, or 2 of one kind (needs 4 in the pile).'}</li>
     <li>Reserve a card (max ${MAX_RESERVED}) and get a golden star (wild).</li>
-    <li>Adopt a card by paying its cost. Your cards\u2019 bonuses pay part of every cost.</li></ul>
-    <p>Patrons visit when your bonuses match, for 3 points. First to ${WIN_POINTS} triggers the last round. Max ${MAX_TOKENS} tokens.</p></div>
+    <li>Adopt a card by paying its cost. Your cards\u2019 bonuses pay part of every cost.</li></ul>${extra}
+    <p>Patrons visit when your cards match, for 3 points. First to ${S.goal} triggers the last round. Max ${MAX_TOKENS} tokens.</p></div>
     <div class="actions"><button class="btn primary" data-act="close">Got it</button></div>`, () => closeModal());
 }
 
@@ -849,7 +855,7 @@ function gameOver(tab) {
     if (a === 'again') {
       const seats = S.players.map(p => ({ name: p.name, kind: p.kind, level: p.level, avatar: p.avatar }));
       if (mode === 'host') for (const s of seats) if (s.kind === 'remote' && ![...net.links.keys()].includes(seats.indexOf(s))) { s.kind = 'cpu'; s.level = 'normal'; }
-      S = newGame(seats, (Math.random() * 2 ** 31) | 0);
+      S = newGame(seats, (Math.random() * 2 ** 31) | 0, S.mode);
       broadcastState(); startGameView();
     }
   });

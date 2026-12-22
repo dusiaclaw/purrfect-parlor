@@ -19,7 +19,7 @@ const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else cons
   // ---- local game vs computers
   const p = await ctx.newPage(); watch(p);
   await p.goto(BASE);
-  await p.evaluate(() => localStorage.setItem('pp-settings', JSON.stringify({ speed: 'fast', sound: false })));
+  await p.evaluate(() => localStorage.setItem('pp-settings', JSON.stringify({ speed: 'fast', sound: false, mode: 'market' })));
   await p.reload();
   await p.click('text=Play on this phone');
   await p.click('[data-n="3"]');
@@ -51,7 +51,7 @@ const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else cons
   const host = await ctx.newPage(); watch(host);
   const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const guest = await ctx2.newPage(); watch(guest);
-  for (const pg of [host, guest]) { await pg.goto(BASE + PEER); await pg.evaluate(n => localStorage.setItem('pp-settings', JSON.stringify({ speed: 'fast', sound: false, name: n })), pg === host ? 'Hana' : 'Gus'); await pg.reload(); }
+  for (const pg of [host, guest]) { await pg.goto(BASE + PEER); await pg.evaluate(n => localStorage.setItem('pp-settings', JSON.stringify({ speed: 'fast', sound: false, name: n, mode: 'market' })), pg === host ? 'Hana' : 'Gus'); await pg.reload(); }
   await host.click('text=Host online game');
   await host.waitForSelector('.code-big', { timeout: 10000 });
   const code = (await host.textContent('.code-big')).trim();
@@ -64,9 +64,12 @@ const ok = (c, m) => { if (!c) { fails++; console.error('FAIL:', m); } else cons
   await host.click('[data-n="3"]');
   await host.selectOption('select[data-seat="2"]', 'cpu:easy');
   await guest.waitForSelector('text=At the table');
+  await host.click('[data-go="mode"][data-v="territory"]');
+  await guest.waitForSelector('text=Territory:');
+  ok(true, 'guest sees the mode the host picks');
   await host.click('[data-go="start"]');
   await guest.waitForSelector('.game', { timeout: 10000 });
-  ok(true, 'game started on both phones');
+  ok(await guest.evaluate(() => window.__pp.state.mode === 'territory'), 'game started on both phones in the chosen mode');
   // Host's turn (seat 0)
   for (const t of ['catnip', 'mouse', 'fish']) await host.click(`[data-coin="${t}"]`);
   await host.click('[data-a="take"]');

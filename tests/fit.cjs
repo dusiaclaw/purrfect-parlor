@@ -10,7 +10,7 @@ const SIZES = [[360, 640], [375, 667], [390, 844], [412, 915], [360, 740]];
     const p = await b.newPage({ viewport: { width: w, height: h } });
     p.on('pageerror', e => out.push('ERR ' + e.message));
     await p.goto('http://localhost:8140/?peer=127.0.0.1:9000');
-    await p.evaluate(() => localStorage.setItem('pp-settings', JSON.stringify({ sound: false, speed: 'fast', theme: 'cozy' })));
+    await p.evaluate(() => localStorage.setItem('pp-settings', JSON.stringify({ sound: false, speed: 'fast', theme: 'cozy', mode: 'market' })));
     await p.reload(); await p.waitForTimeout(300);
     const check = async name => {
       await p.waitForTimeout(250);
@@ -40,9 +40,19 @@ const SIZES = [[360, 640], [375, 667], [390, 844], [412, 915], [360, 740]];
     await p.click('[data-a="menu"]'); await check('game-menu');
     await p.click('[data-act="log"]'); await check('log'); await p.click('[data-act="close"]');
     await p.click('[data-a="menu"]'); await p.click('[data-act="quit"]');
+    for (const m of ['cafe', 'furnish', 'territory']) {
+      await p.click('text=How to play'); await p.click(`[data-go="mode"][data-v="${m}"]`);
+      for (const d of await p.$$('summary')) { await d.click(); await check(m + '-rules'); }
+      await p.click('text=‹ Back'); await p.click('text=Play on this phone');
+      await p.click(`[data-go="mode"][data-v="${m}"]`); await p.click('[data-n="4"]'); await check(m + '-setup');
+      await p.click('text=Start game'); await p.waitForSelector('.game');
+      await p.waitForFunction(() => window.__pp.state.turn === 0); await p.evaluate(() => window.__pp.act({ type: 'reserve', tier: 1 }));
+      await p.waitForFunction(() => window.__pp.state.turn === 0 && window.__pp.state.round > 1, null, { timeout: 15000 }); await p.waitForTimeout(250);
+      { const b = await p.$('.recap ~ .actions [data-act="go"]'); if (b) await b.click(); }
+      await check(m + '-game');
+      await p.click('[data-a="menu"]'); await p.click('[data-act="quit"]');
+    }
     await p.click('text=Host online game'); await p.waitForSelector('.code-big'); await p.click('[data-n="4"]'); await check('host-lobby');
-    await p.click('[data-t="qr"]'); await check('host-lobby-qr');
-    await p.click('[data-go="qradd"]'); await p.waitForTimeout(800); await check('host-qr-modal'); await p.click('[data-act="close"]');
     await p.click('text=‹ Leave'); await p.click('text=Join online game'); await check('join');
     await p.click('text=‹ Back'); await p.click('text=Settings'); await check('settings');
     await p.close();

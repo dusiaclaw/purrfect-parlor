@@ -1,16 +1,5 @@
 // A Link is the game's view of a connection: send objects, receive objects.
-// Works over a PeerJS DataConnection or a raw RTCDataChannel.
-
-export function linkFromChannel(dc, pc) {
-  const L = makeLink(() => { try { dc.close(); } catch (_) {} try { pc && pc.close(); } catch (_) {} });
-  L.send = obj => { if (dc.readyState === 'open') { try { dc.send(JSON.stringify(obj)); } catch (_) {} } };
-  dc.onmessage = e => { try { L._emit(JSON.parse(e.data)); } catch (_) {} };
-  dc.onclose = () => L._close();
-  if (pc) pc.addEventListener('connectionstatechange', () => {
-    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') L._close();
-  });
-  return L;
-}
+// Works over a PeerJS DataConnection.
 
 export function linkFromPeer(conn, peer) {
   const L = makeLink(() => { try { conn.close(); } catch (_) {} try { peer && peer.destroy(); } catch (_) {} });

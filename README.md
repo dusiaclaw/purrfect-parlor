@@ -1,11 +1,11 @@
 # Purrfect Parlor
 
-A cozy cat-café card game for phones. Collect treats, adopt cats and charm visiting patrons. The first player to reach 15 points triggers the last round.
+A cozy cat-café card game for phones. Collect treats, adopt cats and charm visiting patrons. Pick one of four game modes; the first player to reach the goal triggers the last round.
 
 - 2–4 players
+- Four modes: Café, Market, Furnish and Territory
 - Play against computer cats (easy, normal or hard), or pass one phone around
 - Online play with a 4-letter room code
-- Offline play on the same WiFi by scanning QR codes
 - Three art styles, which you can switch at any time in Settings: Cute pastel, Cozy café and Bold
 - Six colour palettes for each style: Classic, Rose, Peach, Mint, Sky and Lavender
 - A "Your turn!" summary shows what each opponent did since your last turn; tap to start your turn
@@ -19,25 +19,30 @@ A cozy cat-café card game for phones. Collect treats, adopt cats and charm visi
 
 On your turn, do one of these:
 
-- **Take treats:** 3 different kinds, or 2 of the same kind if at least 4 are in that pile.
+- **Take treats:** 3 different kinds, or 2 of the same kind if at least 4 are in that pile. (In Café you take a whole tray instead.)
 - **Reserve a card:** keep it for later (up to 3) and get a golden star, which is wild. You can also reserve the top card of a deck without seeing it.
 - **Adopt a card:** pay its cost, shown in the bottom-left corner of the card.
 
 Each card you adopt gives a permanent bonus of one treat (top-right corner). The bonus pays part of every future cost. Some cards also give points (top-left corner).
 
-When your bonuses match a patron's needs, the patron visits you for 3 points. You can hold at most 10 tokens.
+When your cards match a patron's needs, the patron visits you for 3 points. You can hold at most 10 tokens. The decks have 44, 33 and 22 cards, and there are 12 patrons.
+
+### Modes
+
+| Mode | Goal | What is different |
+|---|---|---|
+| **Café** | 22 | Take a whole tray of 3 treats. Every cat is Playful, Sleepy or Greedy; each set of all three is worth 2 points, and patrons ask for personalities too. |
+| **Market** | 15 | The classic rules above. |
+| **Furnish** | 15 | Your cards unlock furniture with a lasting power. Everyone can own every piece. |
+| **Territory** | 15 | After adopting, mark a market card with one of your 3 paws so only you can take it, or push a rival's paw off. |
+
+Furniture: the window bed lets you take 4 different treats, the cat tree lets you hold 12 tokens, the cardboard box gives 2 golden stars when you reserve, the café counter makes tier 2 and 3 cards 1 treat cheaper, and the hammock makes your patrons worth 5 points.
 
 ### Online, with a room code
 
-1. One phone taps **Host online game**, chooses the number of players and which seats are computers, and shares the code.
+1. One phone taps **Host online game**, chooses the mode, the number of players and which seats are computers, and shares the code.
 2. The other phones tap **Join online game** and type the code.
 3. The host taps **Start game**.
-
-### Offline, on the same WiFi
-
-1. The host opens the **No internet (QR)** tab and taps **Add a player by QR**.
-2. The friend taps **Join online game**, then **Scan host's QR**, and scans the host's code.
-3. The host taps **Scan their reply** and scans the code on the friend's phone. Repeat for each friend.
 
 If a player disconnects during a game, a computer cat takes over their seat.
 
@@ -62,7 +67,8 @@ Then open http://localhost:8140. The game does not work from `file://`.
 ## Tests
 
 ```sh
-node tests/rules.test.mjs   # 300 computer-only games: rules, limits, token counts
+node tests/rules.test.mjs   # 600 computer-only games over all modes, plus mode rules
+node tests/modes.cjs        # Playwright: plays each mode to the end by tapping
 node tests/e2e.cjs          # Playwright: local game, then online host + guest
 node tests/fit.cjs          # Playwright: no screen needs scrolling on 5 phone sizes
 ```
@@ -80,7 +86,7 @@ js/view.js            HTML for cards, tokens and the board
 js/main.js            Screens, game flow, computer turns and online play
 js/sound.js           Synthesized sound effects
 js/stats.js           End-of-game charts and stats, Hall of fame records
-js/net/               Room codes (PeerJS), QR pairing (WebRTC) and QR tools
+js/net/               Room codes and connections (PeerJS)
 sw.js                 Service worker: offline play for the installed app
 assets/cards/         Card artwork (tier and treat) and card backs
 assets/icons/         Treats, patrons, cat avatars, mascot and trophy
@@ -91,8 +97,6 @@ tests/                Rules simulation and browser end-to-end tests
 ## Credits and licences
 
 - PeerJS 1.5.5, MIT licence
-- qrcode-generator 2.0.4 by Kazuhiko Arase, MIT licence
-- jsQR 1.4.0, Apache-2.0 licence
-- The room-code and QR connection code is adapted from Calcetto Bello by the same author.
+- The room-code connection code is adapted from Calcetto Bello by the same author.
 
 Game code: GNU General Public License v3.0. See `LICENSE`.

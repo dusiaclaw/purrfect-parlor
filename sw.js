@@ -1,15 +1,17 @@
 // Service worker: lets the installed game open and play without internet.
 // Network first (so updates show up straight away), cache as the fallback.
-const CACHE = 'purrfect-parlor-v1.3.2';
+const CACHE = 'purrfect-parlor-v1.3.4';
 const TREATS = ['fish', 'yarn', 'catnip', 'milk', 'mouse'];
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/main.js', 'js/rules.js', 'js/ai.js', 'js/view.js', 'js/sound.js',
-  'js/stats.js', 'js/net/link.js', 'js/net/peer.js', 'js/net/manual.js', 'js/net/qrcodes.js',
-  'vendor/qrcode.js', 'vendor/peerjs.min.js', 'vendor/jsQR.js',
+  'js/stats.js', 'js/net/link.js', 'js/net/peer.js',
+  'vendor/peerjs.min.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.png', 'icons/apple-touch-icon.png',
   ...[1, 2, 3].flatMap(t => [`assets/cards/back${t}.webp`, ...TREATS.map(x => `assets/cards/t${t}-${x}.webp`)]),
   ...[...TREATS, 'gold', 'judge', 'critic', 'grandma', 'vet', 'girl', 'fisherman',
+    'baker', 'gardener', 'musician', 'postwoman', 'student', 'painter', 'feather', 'sleepy', 'bowl',
+    'windowsill', 'cattree', 'box', 'counter', 'hammock',
     'av-grey', 'av-calico', 'av-black', 'av-siamese', 'mascot', 'trophy'].map(n => `assets/icons/${n}.png`),
 ];
 

@@ -1,5 +1,5 @@
 // End-of-game statistics, charts and the Hall of fame (kept on this device).
-import { TREATS, CARDS, PATRONS, TREAT_NAMES, WIN_POINTS, points } from './rules.js';
+import { TREATS, CARDS, PATRONS, TREAT_NAMES, MODES, TRIO_POINTS, points, trios, patronPoints } from './rules.js';
 import { esc, icon } from './view.js';
 
 // Player line colours: the first four slots of a validated categorical palette
@@ -56,7 +56,7 @@ export function recordGame(s, seat, mode) {
   }
   h.vs[kind] = h.vs[kind] || [0, 0];
   h.vs[kind][won ? 0 : 1]++;
-  h.recent = [{ d: Date.now(), won, pts, rank, n: s.players.length, rounds: s.round, kind,
+  h.recent = [{ d: Date.now(), won, pts, rank, n: s.players.length, rounds: s.round, kind, mode: s.mode,
     opp: others.map(p => p.name).join(', ') }, ...h.recent].slice(0, 20);
   saveHof(h);
   return h;
@@ -64,22 +64,24 @@ export function recordGame(s, seat, mode) {
 
 // ---------- shared SVG helpers ----------
 const svgOpen = (w, h, label) => `<svg class="chart" viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="${esc(label)}">`;
-const niceMax = v => Math.max(WIN_POINTS + 3, Math.ceil(v / 5) * 5);
+const niceMax = (v, goal = 15) => Math.max(goal + 3, Math.ceil(v / 5) * 5);
 
 /** Line chart of every player's score after each round. */
 export function scoreRaceSVG(s) {
   const hist = (s.history && s.history.length > 1) ? s.history : [s.players.map(() => 0), s.players.map(points)];
   const W = 340, H = 230, L = 26, R = 62, T = 10, B = 36;
   const n = hist.length - 1;
-  const maxY = niceMax(Math.max(...hist.flat()));
+  const goal = s.goal || 15;
+  const maxY = niceMax(Math.max(...hist.flat()), goal);
   const x = i => L + (W - L - R) * (n ? i / n : 0);
   const y = v => T + (H - T - B) * (1 - v / maxY);
   let g = '';
   for (let v = 0; v <= maxY; v += 5) {
-    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid${v === WIN_POINTS ? ' goal' : ''}"/>`;
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/>`;
     g += `<text x="${L - 6}" y="${y(v) + 4}" class="tick" text-anchor="end">${v}</text>`;
   }
-  g += `<text x="${L + 4}" y="${y(WIN_POINTS) - 4}" class="tick goal-label">goal ${WIN_POINTS}</text>`;
+  g += `<line x1="${L}" x2="${W - R}" y1="${y(goal)}" y2="${y(goal)}" class="grid goal"/>`;
+  g += `<text x="${L + 4}" y="${y(goal) - 4}" class="tick goal-label">goal ${goal}</text>`;
   const step = Math.max(1, Math.ceil(n / 6));
   for (let i = 0; i <= n; i += step) if (n - i >= step / 2 || i === n) g += `<text x="${x(i)}" y="${H - B + 15}" class="tick" text-anchor="middle">${i}</text>`;
   if (n % step) g += `<text x="${x(n)}" y="${H - B + 15}" class="tick" text-anchor="middle">${n}</text>`;
@@ -140,7 +142,9 @@ export function statsTableHTML(s) {
   const rows = [
     ['Points', p => `<b>${points(p)}</b>`],
     ['\u2026 from cards', cardPts],
-    ['\u2026 from patrons', p => p.patrons.length * 3],
+    ['\u2026 from patrons', p => p.patrons.length * patronPoints(p)],
+    ...(s.mode === 'cafe' ? [['\u2026 from trios', p => trios(p) * TRIO_POINTS]] : []),
+    ...(s.mode === 'furnish' ? [['Furniture', p => p.rooms.length]] : []),
     ['Cards adopted', p => p.cards.length],
     ['Tiers I\u00b7II\u00b7III', p => { const t = statsOf(p).tiers; return `${t[1]} \u00b7 ${t[2]} \u00b7 ${t[3]}`; }],
     ['Cards by treat', chips],
@@ -203,7 +207,7 @@ export function recentSVG(h) {
   const bw = Math.min(22, slot * 0.6);
   let g = '';
   for (let v = 0; v <= maxY; v += 5) {
-    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid${v === WIN_POINTS ? ' goal' : ''}"/>`;
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/>`;
     g += `<text x="${L - 6}" y="${y(v) + 4}" class="tick" text-anchor="end">${v}</text>`;
   }
   games.forEach((gm, i) => {
@@ -225,7 +229,7 @@ export function wireRecent(root, h) {
     const show = () => {
       const gm = games[+b.dataset.i];
       const r = svg.getBoundingClientRect(), br = b.getBoundingClientRect();
-      tip.innerHTML = `<div class="th">${new Date(gm.d).toLocaleDateString()} \u00b7 ${gm.won ? 'Won \u2605' : 'Place ' + gm.rank + ' of ' + gm.n}</div><div>${gm.pts} points in ${gm.rounds} rounds</div><div class="note">vs ${esc(gm.opp)}</div>`;
+      tip.innerHTML = `<div class="th">${new Date(gm.d).toLocaleDateString()} \u00b7 ${gm.won ? 'Won \u2605' : 'Place ' + gm.rank + ' of ' + gm.n}</div><div>${gm.pts} points in ${gm.rounds} rounds</div><div class="note">${gm.mode && MODES[gm.mode] ? MODES[gm.mode].name + ' \u00b7 ' : ''}vs ${esc(gm.opp)}</div>`;
       tip.hidden = false;
       tip.style.left = Math.min(Math.max(br.left - r.left + br.width / 2 - 80, 0), r.width - 160) + 'px';
     };
@@ -235,5 +239,5 @@ export function wireRecent(root, h) {
 }
 
 export function recentListHTML(h) {
-  return `<ul class="rlist">${h.recent.slice(0, 4).map(g => `<li><span class="${g.won ? 'w' : 'l'}">${g.won ? 'Won' : '#' + g.rank}</span>${g.pts} pts \u00b7 ${g.rounds} rnd<small>vs ${esc(g.opp)}</small></li>`).join('')}</ul>`;
+  return `<ul class="rlist">${h.recent.slice(0, 4).map(g => `<li><span class="${g.won ? 'w' : 'l'}">${g.won ? 'Won' : '#' + g.rank}</span>${g.pts} pts \u00b7 ${g.rounds} rnd<small>${g.mode && MODES[g.mode] ? MODES[g.mode].name + ' \u00b7 ' : ''}vs ${esc(g.opp)}</small></li>`).join('')}</ul>`;
 }

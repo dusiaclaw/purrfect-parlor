@@ -2,7 +2,7 @@
 import { linkFromPeer } from './link.js';
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const PREFIX = 'purrfectparlor-v1-';
+const PREFIX = 'purrfectparlor-v2-';
 const ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
 
 export function randomCode() {
@@ -28,7 +28,7 @@ function peerOptions() {
 function friendly(err) {
   const t = err && err.type;
   if (t === 'peer-unavailable') return 'Room not found. Check the code.';
-  if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Can\u2019t reach the matchmaking server. Try the QR option.';
+  if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') return 'Can\u2019t reach the matchmaking server. Check your internet and try again.';
   if (t === 'browser-incompatible') return 'This browser can\u2019t do live connections.';
   return 'Connection problem' + (t ? ' (' + t + ')' : '') + '.';
 }
